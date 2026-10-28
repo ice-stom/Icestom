@@ -24,6 +24,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.channels.FileChannel;
 import java.nio.channels.ReadableByteChannel;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 
 import static net.hollowcube.polar.PolarLoader.*;
 import static net.hollowcube.polar.PolarReader.*;
@@ -38,6 +39,7 @@ final class StreamingPolarLoader {
     private final boolean loadLighting;
 
     private int version, dataVersion;
+    private volatile boolean cancelled;
 
     private final Object2IntMap<String> blockToStateIdCache = new Object2IntOpenHashMap<>();
     private final Object2IntMap<String> biomeToIdCache = new Object2IntOpenHashMap<>();
@@ -61,6 +63,14 @@ final class StreamingPolarLoader {
         }
     }
 
+    void cancel() {
+        this.cancelled = true;
+    }
+
+    private void checkCancelled() {
+        if (cancelled) throw new CancellationException("Polar load cancelled");
+    }
+
     public void loadAllSequential(
         @NotNull ReadableByteChannel channel,
         long fileSize
@@ -75,6 +85,7 @@ final class StreamingPolarLoader {
                     final MemorySegment segment = srcArena.allocate(fileSize);
                     long offset = 0L; // readFully, but for large files
                     while (offset < fileSize) {
+                        checkCancelled();
                         long n = channel.read(
                             segment.asSlice(offset, fileSize - offset).asByteBuffer()
                         );
@@ -98,6 +109,7 @@ final class StreamingPolarLoader {
                 var compressionType = PolarWorld.CompressionType.fromId(buffer.read(BYTE));
                 assertThat(compressionType != null, "Invalid compression type");
                 int dataLength = buffer.read(VAR_INT);
+                checkCancelled();
 
                 switch (compressionType) {
                     case NONE -> {
@@ -162,6 +174,7 @@ final class StreamingPolarLoader {
         // Chunk data
         int chunkCount = buffer.read(VAR_INT);
         for (int i = 0; i < chunkCount; i++) {
+            checkCancelled();
             readChunk(segment, buffer, minSection, maxSection);
         }
 

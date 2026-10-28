@@ -28,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -53,29 +54,43 @@ public class PolarLoader implements ChunkLoader {
      */
     @ApiStatus.Experimental
     public static @NotNull CompletableFuture<Void> streamLoad(
-        @NotNull InstanceContainer instance,
-        @NotNull ReadableByteChannel is,
-        long fileSize,
-        @Nullable PolarDataConverter dataConverter,
-        @Nullable PolarWorldAccess worldAccess,
-        boolean loadLighting
+            @NotNull InstanceContainer instance,
+            @NotNull ReadableByteChannel is,
+            long fileSize,
+            @Nullable PolarDataConverter dataConverter,
+            @Nullable PolarWorldAccess worldAccess,
+            boolean loadLighting
+    ) {
+        return streamLoadCancellable(instance, is, fileSize, dataConverter, worldAccess, loadLighting).future();
+    }
+
+    @ApiStatus.Experimental
+    public static @NotNull PolarLoadHandle streamLoadCancellable(
+            @NotNull InstanceContainer instance,
+            @NotNull ReadableByteChannel is,
+            long fileSize,
+            @Nullable PolarDataConverter dataConverter,
+            @Nullable PolarWorldAccess worldAccess,
+            boolean loadLighting
     ) {
         final var loader = new StreamingPolarLoader(
-            instance,
-            Objects.requireNonNullElse(dataConverter, PolarDataConverter.NOOP),
-            worldAccess,
-            loadLighting
+                instance,
+                Objects.requireNonNullElse(dataConverter, PolarDataConverter.NOOP),
+                worldAccess,
+                loadLighting
         );
         final var future = new CompletableFuture<Void>();
         Thread.startVirtualThread(() -> {
             try {
                 loader.loadAllSequential(is, fileSize);
                 future.complete(null);
+            } catch (CancellationException e) {
+                future.cancel(false); // only the loader thread completes the future, so it means "really stopped"
             } catch (Throwable e) {
                 future.completeExceptionally(e);
             }
         });
-        return future;
+        return new PolarLoadHandle(loader, future);
     }
 
     private final Map<String, Block> blockReadCache = new ConcurrentHashMap<>();

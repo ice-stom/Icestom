@@ -21,6 +21,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.channels.FileChannel;
 import java.nio.channels.ReadableByteChannel;
 import java.util.Objects;
@@ -98,7 +99,12 @@ final class StreamingPolarLoader {
                     }
                     src = segment.asReadOnly();
                 }
-                var buffer = NetworkBuffer.wrap(src, 0, fileSize, MinecraftServer.process());
+                var buffer = NetworkBuffer.wrap(
+                    src.toArray(ValueLayout.JAVA_BYTE),
+                    0,
+                    (int) fileSize,
+                    MinecraftServer.process()
+                );
                 var magicNumber = buffer.read(INT);
                 assertThat(magicNumber == PolarWorld.MAGIC_NUMBER, "Invalid magic number");
                 this.version = buffer.read(SHORT);
@@ -152,7 +158,12 @@ final class StreamingPolarLoader {
      * @param segment the network buffer containing the decompressed data
      */
     private void readData(@NotNull MemorySegment segment) {
-        var buffer = NetworkBuffer.wrap(segment, 0, segment.byteSize(), MinecraftServer.process());
+        var buffer = NetworkBuffer.wrap(
+            segment.toArray(ValueLayout.JAVA_BYTE),
+            0,
+            (int) segment.byteSize(),
+            MinecraftServer.process()
+        );
         byte minSection = buffer.read(BYTE), maxSection = buffer.read(BYTE);
         assertThat(minSection < maxSection, "Invalid section range");
 
@@ -161,8 +172,9 @@ final class StreamingPolarLoader {
             int userDataLength = buffer.read(VAR_INT);
             if (worldAccess != null) {
                 var worldDataView = NetworkBuffer.wrap(
-                    segment.asSlice(buffer.readIndex(), userDataLength),
-                    0L,
+                    segment.asSlice(buffer.readIndex(), userDataLength)
+                        .toArray(ValueLayout.JAVA_BYTE),
+                    0,
                     userDataLength,
                     MinecraftServer.process()
                 );
@@ -195,7 +207,7 @@ final class StreamingPolarLoader {
         var chunkTickables = unsafeGetTickableMap(chunk);
 
         // Load block data
-        chunk.lockWriteLock();
+        //        chunk.lockWriteLock();
         try {
             for (int sectionY = minSection; sectionY <= maxSection; sectionY++) {
                 readSection(buffer, chunk.getSection(sectionY), sectionY, chunkEntries);
@@ -230,7 +242,7 @@ final class StreamingPolarLoader {
             if (worldAccess != null) worldAccess.loadHeightmaps(chunk, heightmaps);
             else unsafeSetNeedsCompleteHeightmapRefresh(chunk, true);
         } finally {
-            chunk.unlockWriteLock();
+            //            chunk.unlockWriteLock();
         }
 
         unsafeChunkOnLoad(chunk);
@@ -241,8 +253,9 @@ final class StreamingPolarLoader {
             int userDataLength = buffer.read(VAR_INT);
             if (worldAccess != null) {
                 var chunkDataView = NetworkBuffer.wrap(
-                    segment.asSlice(buffer.readIndex(), userDataLength),
-                    0L,
+                    segment.asSlice(buffer.readIndex(), userDataLength)
+                        .toArray(ValueLayout.JAVA_BYTE),
+                    0,
                     userDataLength,
                     MinecraftServer.process()
                 );

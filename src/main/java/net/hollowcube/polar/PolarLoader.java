@@ -54,30 +54,37 @@ public class PolarLoader implements ChunkLoader {
      */
     @ApiStatus.Experimental
     public static @NotNull CompletableFuture<Void> streamLoad(
-            @NotNull InstanceContainer instance,
-            @NotNull ReadableByteChannel is,
-            long fileSize,
-            @Nullable PolarDataConverter dataConverter,
-            @Nullable PolarWorldAccess worldAccess,
-            boolean loadLighting
+        @NotNull InstanceContainer instance,
+        @NotNull ReadableByteChannel is,
+        long fileSize,
+        @Nullable PolarDataConverter dataConverter,
+        @Nullable PolarWorldAccess worldAccess,
+        boolean loadLighting
     ) {
-        return streamLoadCancellable(instance, is, fileSize, dataConverter, worldAccess, loadLighting).future();
+        return streamLoadCancellable(
+            instance,
+            is,
+            fileSize,
+            dataConverter,
+            worldAccess,
+            loadLighting
+        ).future();
     }
 
     @ApiStatus.Experimental
     public static @NotNull PolarLoadHandle streamLoadCancellable(
-            @NotNull InstanceContainer instance,
-            @NotNull ReadableByteChannel is,
-            long fileSize,
-            @Nullable PolarDataConverter dataConverter,
-            @Nullable PolarWorldAccess worldAccess,
-            boolean loadLighting
+        @NotNull InstanceContainer instance,
+        @NotNull ReadableByteChannel is,
+        long fileSize,
+        @Nullable PolarDataConverter dataConverter,
+        @Nullable PolarWorldAccess worldAccess,
+        boolean loadLighting
     ) {
         final var loader = new StreamingPolarLoader(
-                instance,
-                Objects.requireNonNullElse(dataConverter, PolarDataConverter.NOOP),
-                worldAccess,
-                loadLighting
+            instance,
+            Objects.requireNonNullElse(dataConverter, PolarDataConverter.NOOP),
+            worldAccess,
+            loadLighting
         );
         final var future = new CompletableFuture<Void>();
         Thread.startVirtualThread(() -> {
@@ -85,7 +92,9 @@ public class PolarLoader implements ChunkLoader {
                 loader.loadAllSequential(is, fileSize);
                 future.complete(null);
             } catch (CancellationException e) {
-                future.cancel(false); // only the loader thread completes the future, so it means "really stopped"
+                future.cancel(
+                    false
+                ); // only the loader thread completes the future, so it means "really stopped"
             } catch (Throwable e) {
                 future.completeExceptionally(e);
             }
@@ -199,32 +208,34 @@ public class PolarLoader implements ChunkLoader {
 
         // Load the chunk
         var chunk = instance.getChunkSupplier().createChunk(instance, chunkX, chunkZ);
-        chunk.lockWriteLock();
+        //        chunk.lockWriteLock();
         try {
-            int sectionY = chunk.getMinSection();
-            for (var sectionData : chunkData.sections()) {
-                if (sectionData.isEmpty()) {
+            synchronized (chunk) {
+                int sectionY = chunk.getMinSection();
+                for (var sectionData : chunkData.sections()) {
+                    if (sectionData.isEmpty()) {
+                        sectionY++;
+                        continue;
+                    }
+
+                    var section = chunk.getSection(sectionY);
+                    loadSection(sectionData, section);
                     sectionY++;
-                    continue;
                 }
 
-                var section = chunk.getSection(sectionY);
-                loadSection(sectionData, section);
-                sectionY++;
-            }
+                for (var blockEntity : chunkData.blockEntities()) {
+                    loadBlockEntity(chunk, blockEntity);
+                }
 
-            for (var blockEntity : chunkData.blockEntities()) {
-                loadBlockEntity(chunk, blockEntity);
-            }
+                worldAccess.loadHeightmaps(chunk, chunkData.heightmaps());
 
-            worldAccess.loadHeightmaps(chunk, chunkData.heightmaps());
-
-            var userData = chunkData.userData();
-            if (userData.length > 0) {
-                worldAccess.loadChunkData(chunk, NetworkBuffer.wrap(userData, 0, userData.length));
+                var userData = chunkData.userData();
+                if (userData.length > 0) {
+                    worldAccess.loadChunkData(chunk, NetworkBuffer.wrap(userData, 0, userData.length));
+                }
             }
         } finally {
-            chunk.unlockWriteLock();
+            //            chunk.unlockWriteLock();
         }
 
         return chunk;
@@ -427,96 +438,97 @@ public class PolarLoader implements ChunkLoader {
 
         var userData = new byte[0];
 
-        chunk.lockWriteLock();
         try {
-            for (int i = 0; i < sections.length; i++) {
-                int sectionY = i + chunk.getMinSection();
-                var section = chunk.getSection(sectionY);
-                //todo check if section is empty and skip
+            synchronized (chunk) {
+                for (int i = 0; i < sections.length; i++) {
+                    int sectionY = i + chunk.getMinSection();
+                    var section = chunk.getSection(sectionY);
+                    //todo check if section is empty and skip
 
-                var blockPalette = new ArrayList<String>();
-                int[] blockData = null;
-                if (section.blockPalette().count() == 0) {
-                    // Short circuit empty palette
-                    blockPalette.add("air");
-                } else {
-                    var localBlockData = new int[PolarSection.BLOCK_PALETTE_SIZE];
+                    var blockPalette = new ArrayList<String>();
+                    int[] blockData = null;
+                    if (section.blockPalette().count() == 0) {
+                        // Short circuit empty palette
+                        blockPalette.add("air");
+                    } else {
+                        var localBlockData = new int[PolarSection.BLOCK_PALETTE_SIZE];
 
-                    section.blockPalette().getAll((x, sectionLocalY, z, blockStateId) -> {
-                        final int blockIndex = x + sectionLocalY * 16 * 16 + z * 16;
+                        section.blockPalette().getAll((x, sectionLocalY, z, blockStateId) -> {
+                            final int blockIndex = x + sectionLocalY * 16 * 16 + z * 16;
 
-                        // Section palette
-                        var namespace = blockCache.computeIfAbsent(
-                            (short) blockStateId,
-                            _ -> blockToString(Block.fromStateId(blockStateId))
-                        );
-                        int paletteId = blockPalette.indexOf(namespace);
-                        if (paletteId == -1) {
-                            paletteId = blockPalette.size();
-                            blockPalette.add(namespace);
-                        }
-                        localBlockData[blockIndex] = paletteId;
-                    });
+                            // Section palette
+                            var namespace = blockCache.computeIfAbsent(
+                                    (short) blockStateId,
+                                    _ -> blockToString(Block.fromStateId(blockStateId))
+                            );
+                            int paletteId = blockPalette.indexOf(namespace);
+                            if (paletteId == -1) {
+                                paletteId = blockPalette.size();
+                                blockPalette.add(namespace);
+                            }
+                            localBlockData[blockIndex] = paletteId;
+                        });
 
-                    blockData = localBlockData;
+                        blockData = localBlockData;
 
-                    // Block entities
-                    for (int sectionLocalY = 0; sectionLocalY
-                        < CHUNK_SECTION_SIZE; sectionLocalY++) {
-                        for (int z = 0; z < Chunk.CHUNK_SIZE_Z; z++) {
-                            for (int x = 0; x < Chunk.CHUNK_SIZE_X; x++) {
-                                int y = sectionLocalY + sectionY * CHUNK_SECTION_SIZE;
-                                var block = chunk.getBlock(x, y, z, Block.Getter.Condition.CACHED);
-                                if (block == null) continue;
+                        // Block entities
+                        for (int sectionLocalY = 0; sectionLocalY
+                                < CHUNK_SECTION_SIZE; sectionLocalY++) {
+                            for (int z = 0; z < Chunk.CHUNK_SIZE_Z; z++) {
+                                for (int x = 0; x < Chunk.CHUNK_SIZE_X; x++) {
+                                    int y = sectionLocalY + sectionY * CHUNK_SECTION_SIZE;
+                                    var block = chunk.getBlock(x, y, z, Block.Getter.Condition.CACHED);
+                                    if (block == null) continue;
 
-                                var handlerId = block.handler() == null
-                                    ? null
-                                    : block.handler().getKey().asString();
-                                if (handlerId != null || block.hasNbt()) {
-                                    blockEntities.add(
-                                        new PolarChunk.BlockEntity(x, y, z, handlerId, block.nbt())
-                                    );
+                                    var handlerId = block.handler() == null
+                                            ? null
+                                            : block.handler().getKey().asString();
+                                    if (handlerId != null || block.hasNbt()) {
+                                        blockEntities.add(
+                                                new PolarChunk.BlockEntity(x, y, z, handlerId, block.nbt())
+                                        );
+                                    }
                                 }
                             }
                         }
                     }
+
+                    var biomePalette = new ArrayList<String>();
+                    var biomeData = new int[PolarSection.BIOME_PALETTE_SIZE];
+
+                    section.biomePalette().getAll((x, y, z, id) -> {
+                        var biomeId = biomeWriteCache.computeIfAbsent(id, worldAccess::getBiomeName);
+
+                        var paletteId = biomePalette.indexOf(biomeId);
+                        if (paletteId == -1) {
+                            paletteId = biomePalette.size();
+                            biomePalette.add(biomeId);
+                        }
+
+                        biomeData[x + z * 4 + y * 4 * 4] = paletteId;
+                    });
+
+                    byte[] blockLight = section.blockLight().array();
+                    byte[] skyLight = section.skyLight().array();
+
+                    sections[i] = new PolarSection(
+                            blockPalette.toArray(new String[0]),
+                            blockData,
+                            biomePalette.toArray(new String[0]),
+                            biomeData,
+                            getLightContent(blockLight),
+                            blockLight,
+                            getLightContent(skyLight),
+                            skyLight
+                    );
                 }
 
-                var biomePalette = new ArrayList<String>();
-                var biomeData = new int[PolarSection.BIOME_PALETTE_SIZE];
+                worldAccess.saveHeightmaps(chunk, heightmaps);
 
-                section.biomePalette().getAll((x, y, z, id) -> {
-                    var biomeId = biomeWriteCache.computeIfAbsent(id, worldAccess::getBiomeName);
-
-                    var paletteId = biomePalette.indexOf(biomeId);
-                    if (paletteId == -1) {
-                        paletteId = biomePalette.size();
-                        biomePalette.add(biomeId);
-                    }
-
-                    biomeData[x + z * 4 + y * 4 * 4] = paletteId;
-                });
-
-                byte[] blockLight = section.blockLight().array();
-                byte[] skyLight = section.skyLight().array();
-
-                sections[i] = new PolarSection(
-                    blockPalette.toArray(new String[0]),
-                    blockData,
-                    biomePalette.toArray(new String[0]),
-                    biomeData,
-                    getLightContent(blockLight),
-                    blockLight,
-                    getLightContent(skyLight),
-                    skyLight
-                );
+                userData = NetworkBuffer.makeArray(b -> worldAccess.saveChunkData(chunk, b));
             }
-
-            worldAccess.saveHeightmaps(chunk, heightmaps);
-
-            userData = NetworkBuffer.makeArray(b -> worldAccess.saveChunkData(chunk, b));
         } finally {
-            chunk.unlockWriteLock();
+            //            chunk.unlockWriteLock();
         }
 
         worldDataLock.writeLock().lock();

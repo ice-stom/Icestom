@@ -17,7 +17,6 @@ public final class PolarLoadHandle {
         return future;
     }
 
-
     public boolean cancel() {
         if (future.isDone()) return false;
         loader.cancel();

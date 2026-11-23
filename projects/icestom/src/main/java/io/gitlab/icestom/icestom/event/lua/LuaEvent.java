@@ -53,10 +53,13 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
     private final String stageName;
 
     private final LuaState lua;
+    private final int threadRef;
     private Integer eventFn;
 
     public LuaEvent(String filename, byte[] bytecode) {
         lua = vm.newThread();
+        threadRef = vm.ref(-1);
+        vm.pop(1);
         lua.sandboxThread();
 
         LuaPrint.register(lua, LoggerFactory.getLogger("LuaEvent@" + filename));
@@ -98,7 +101,6 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
         eventFn = lua.ref(eventIndex);
 
         lua.pop(2);
-        vm.pop(1);
 
         Object name = manifest.get("name");
 
@@ -174,7 +176,7 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
             eventFn = null;
         }
 
-        lua.close();
+        vm.unref(threadRef);
     }
 
     public static class InvalidEventManifestException extends RuntimeException {

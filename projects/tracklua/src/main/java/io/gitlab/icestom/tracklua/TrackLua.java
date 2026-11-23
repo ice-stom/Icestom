@@ -95,6 +95,12 @@ public class TrackLua implements Closeable {
     }
 
     private boolean resume(@Nullable LuaEventProxy event) {
+        synchronized (vm) {
+            return resumeLocked(event);
+        }
+    }
+
+    private boolean resumeLocked(@Nullable LuaEventProxy event) {
         if (finished) return true;
         try {
             if (event == null) {
@@ -129,13 +135,20 @@ public class TrackLua implements Closeable {
         return finished;
     }
 
+    // All scripts share one Luau VM, which is not thread-safe
     public TrackLua(TrackLuaHandle handle) throws LuauCompileException, IOException {
 
         this.handle = handle;
 
-        this.lua = vm.newThread();
-        this.threadRef = vm.ref(-1);
-        vm.pop(1);
+        synchronized (vm) {
+            this.lua = vm.newThread();
+            this.threadRef = vm.ref(-1);
+            vm.pop(1);
+            init(handle);
+        }
+    }
+
+    private void init(TrackLuaHandle handle) throws LuauCompileException, IOException {
 
         lua.sandboxThread();
 
@@ -175,6 +188,8 @@ public class TrackLua implements Closeable {
 
     @Override
     public void close() {
-        vm.unref(threadRef);
+        synchronized (vm) {
+            vm.unref(threadRef);
+        }
     }
 }

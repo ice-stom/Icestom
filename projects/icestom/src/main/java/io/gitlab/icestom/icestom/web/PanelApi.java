@@ -12,6 +12,7 @@ import io.gitlab.icestom.icestom.event.IceStomEvent;
 import io.gitlab.icestom.icestom.event.Result;
 import io.gitlab.icestom.icestom.event.Stateful;
 import io.gitlab.icestom.icestom.event.lua.LuaEvent;
+import io.gitlab.icestom.icestom.stages.race.RaceStage;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import org.slf4j.Logger;
@@ -115,6 +116,28 @@ class PanelApi implements HttpHandler {
         if (segments.length == 3 && segments[0].equals("events") && segments[2].equals("transition")
                 && method.equals("POST")) {
             transition(exchange, segments[1]);
+            return;
+        }
+
+        if (segments.length == 3 && segments[0].equals("events") && segments[2].equals("grid")
+                && method.equals("POST")) {
+            editGrid(exchange, segments[1]);
+            return;
+        }
+
+        if (segments.length == 3 && segments[0].equals("events") && segments[2].equals("ghost")
+                && method.equals("POST")) {
+            ghost(exchange, segments[1]);
+            return;
+        }
+
+        if (segments.length == 2 && segments[0].equals("signups") && method.equals("POST")) {
+            editSignups(exchange, segments[1]);
+            return;
+        }
+
+        if (segments.length == 3 && segments[0].equals("signups") && method.equals("DELETE")) {
+            removeSignup(exchange, segments[1], segments[2]);
             return;
         }
 
@@ -290,6 +313,141 @@ class PanelApi implements HttpHandler {
         server.pushStateSoon();
 
         Http.send(exchange, 204, "application/json", new byte[0]);
+    }
+
+    private void editGrid(HttpExchange exchange, String rawId) throws IOException {
+        JsonObject body = Http.readJson(exchange);
+
+        UUID id = uuid(rawId);
+        String stageName = Http.requireString(body, "stage");
+        String action = Http.requireString(body, "action");
+
+        String failure = Http.onTick(() -> {
+            IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvent(id);
+
+            if (event == null) return "No running event with that id";
+
+            EventStage stage = event.getLoadedStages().stream()
+                    .filter(candidate -> candidate.getStageName().equalsIgnoreCase(stageName))
+                    .findFirst()
+                    .orElse(null);
+
+            if (!(stage instanceof RaceStage race)) return stageName + " isn't a race";
+            if (!race.isGridEditable()) return "The grid is locked once the countdown starts";
+
+            boolean done = switch (action) {
+                case "move" -> race.moveOnGrid(uuid(Http.requireString(body, "participant")), integer(body, "position"));
+                case "reverse" -> race.reverseGrid(integer(body, "percent"));
+                case "sort" -> race.sortGrid(Http.requireString(body, "order"));
+                default -> throw new Http.BadRequestException("Unknown grid action '" + action + "'");
+            };
+
+            return done ? null : "That driver or slot isn't on the grid";
+        });
+
+        if (failure != null) {
+            Http.sendError(exchange, 409, failure);
+            return;
+        }
+
+        server.pushStateSoon();
+
+        Http.send(exchange, 204, "application/json", new byte[0]);
+    }
+
+    private void ghost(HttpExchange exchange, String rawId) throws IOException {
+        JsonObject body = Http.readJson(exchange);
+
+        UUID id = uuid(rawId);
+        String stageName = Http.requireString(body, "stage");
+        UUID participant = uuid(Http.requireString(body, "participant"));
+        JsonElement ghost = body.get("ghosted");
+
+        if (ghost == null || !ghost.isJsonPrimitive() || !ghost.getAsJsonPrimitive().isBoolean()) {
+            throw new Http.BadRequestException("Missing or non-boolean field 'ghosted'");
+        }
+
+        String failure = Http.onTick(() -> {
+            IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvent(id);
+
+            if (event == null) return "No running event with that id";
+
+            EventStage stage = event.getLoadedStages().stream()
+                    .filter(candidate -> candidate.getStageName().equalsIgnoreCase(stageName))
+                    .findFirst()
+                    .orElse(null);
+
+            if (!(stage instanceof RaceStage race)) return stageName + " isn't a race";
+
+            return race.setGhosted(participant, ghost.getAsBoolean()) ? null : "That driver isn't in " + stageName;
+        });
+
+        if (failure != null) {
+            Http.sendError(exchange, 409, failure);
+            return;
+        }
+
+        server.pushStateSoon();
+
+        Http.send(exchange, 204, "application/json", new byte[0]);
+    }
+
+    private void editSignups(HttpExchange exchange, String rawName) throws IOException {
+        JsonObject body = Http.readJson(exchange);
+
+        String name = requireDefinition(rawName);
+        String action = Http.requireString(body, "action");
+
+        if (!action.equals("open") && !action.equals("close") && !action.equals("clear")) {
+            throw new Http.BadRequestException("Unknown sign-up action '" + action + "'");
+        }
+
+        IceStom.getInstance().getEventManager().editSignups(name, sheet -> {
+            switch (action) {
+                case "open" -> sheet.setOpen(true);
+                case "close" -> sheet.setOpen(false);
+                default -> sheet.clear();
+            }
+            return null;
+        });
+
+        server.pushStateSoon();
+
+        Http.send(exchange, 204, "application/json", new byte[0]);
+    }
+
+    private void removeSignup(HttpExchange exchange, String rawName, String rawPlayer) throws IOException {
+        String name = requireDefinition(rawName);
+        UUID player = uuid(rawPlayer);
+
+        if (!IceStom.getInstance().getEventManager().editSignups(name, sheet -> sheet.remove(player))) {
+            Http.sendError(exchange, 404, "That player isn't signed up");
+            return;
+        }
+
+        server.pushStateSoon();
+
+        Http.send(exchange, 204, "application/json", new byte[0]);
+    }
+
+    private static String requireDefinition(String rawName) {
+        String name = normaliseName(rawName);
+
+        if (!IceStom.getInstance().getEventManager().definitionExists(name)) {
+            throw new Http.BadRequestException("No event definition called " + name);
+        }
+
+        return name;
+    }
+
+    private static int integer(JsonObject body, String field) {
+        JsonElement element = body.get(field);
+
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new Http.BadRequestException("Missing or non-number field '" + field + "'");
+        }
+
+        return element.getAsInt();
     }
 
     private static UUID uuid(String raw) {

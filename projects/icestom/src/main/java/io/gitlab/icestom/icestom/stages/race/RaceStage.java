@@ -27,8 +27,10 @@ import io.gitlab.icestom.icestom.ui.event.GenericErrorMessageEvent;
 import io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
+import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.item.ItemDropEvent;
@@ -42,7 +44,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager.getHolder;
 
-public class RaceStage extends BoatedTrackInstance implements TrackEventStage, TowerHolder<RaceStage.RaceParticipant>, ParticipantStoreHolder, Stateful<RaceStage.RaceState> {
+public class RaceStage extends BoatedTrackInstance implements TrackEventStage, TowerHolder<RaceStage.RaceParticipant>, ParticipantStoreHolder, Stateful<RaceStage.RaceState>, Quittable {
 
     private final InterfaceManager.InterfaceHolder interfaceHolder;
 
@@ -58,6 +60,10 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     private final int totalLaps;
     private final int totalPits;
     private final boolean collisions;
+    private final long ghostingDelta;
+
+    private final Set<UUID> ghosted = new HashSet<>();
+    private Map<UUID, Set<UUID>> deltaGhosted = Map.of();
 
     private final TickCountdown startingCountdown = new TickCountdown();
     private final TickCountdown chequeredFlag = new TickCountdown();
@@ -68,7 +74,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     private final String name;
 
-    protected RaceStage(String stageName, TrackLibrary.Ticket ticket, Track track, int totalLaps, int totalPits, boolean collisions) {
+    protected RaceStage(String stageName, TrackLibrary.Ticket ticket, Track track, int totalLaps, int totalPits, boolean collisions, long ghostingDelta) {
         super(ticket, track);
 
         this.name = stageName;
@@ -76,6 +82,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         this.totalLaps = totalLaps;
         this.totalPits = totalPits;
         this.collisions = collisions;
+        this.ghostingDelta = ghostingDelta;
 
         eventNode().addListener(PlayerUseItemEvent.class, event -> {
             if (event.getItemStack() == RESET_ITEM) resetToLastCheckpoint(event.getPlayer());
@@ -132,13 +139,21 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'allow_exclusive' isn't a boolean"));
         }
 
+        if (!(options.getOrDefault("ghosting_delta", 0d) instanceof Number ghostingSeconds)) {
+            return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'ghosting_delta' isn't a number"));
+        }
+
+        long ghostingDelta = Math.round(ghostingSeconds.doubleValue() * 1000);
+
+        if (ghostingDelta < 0) return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'ghosting_delta' is < 0"));
+
         int laps = (int) Math.floor(dLaps);
         int pits = (int) Math.floor(dPits);
 
         if (laps <= 0) return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'laps' is <= 0"));
         if (pits < 0) return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'pits' is <= 0"));
 
-        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new RaceStage(name, ticket, track, laps, pits, collisions), allowExclusive);
+        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new RaceStage(name, ticket, track, laps, pits, collisions, ghostingDelta), allowExclusive);
     }
 
     @Override
@@ -149,6 +164,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         ArrayDeque<Integer> checkpointQueue = new ArrayDeque<>();
 
         Map<UUID, RaceParticipant> playerRacers = new HashMap<>();
+        boolean crossed = false;
 
         for (TickLocation movement : movements) {
             UUID player = movement.player();
@@ -244,6 +260,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
                 ));
 
                 tower.update(racer.getTowerEntry());
+                crossed = true;
 
 //                MinecraftServer.getGlobalEventHandler()
 //                        .call(new TimeTrialCheckpointAdvancedEvent(this, lap, Objects.requireNonNull(getPlayerByUuid(player))));
@@ -264,6 +281,8 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
                 checkpointQueue.add(checkpoint);
             }
         }
+
+        if (crossed) updateDeltaGhosts();
 
         MinecraftServer.getGlobalEventHandler()
                 .call(new RaceLeaderboardUpdateEvent(this));
@@ -379,10 +398,12 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         if (raceState != RaceState.COUNTDOWN) return;
         raceState = RaceState.RACE;
 
-        for (Player player : participants.getActivelyParticipatingPlayers()) {
-            if (player.getVehicle() instanceof Boat boat && boat.getVehicle() instanceof GridBoatHolder holder) {
-                holder.remove();
-            }
+        participants.getActivelyParticipatingPlayers().forEach(RaceStage::releaseFromGrid);
+    }
+
+    private static void releaseFromGrid(Player player) {
+        if (player.getVehicle() instanceof Boat boat && boat.getVehicle() instanceof GridBoatHolder holder) {
+            holder.remove();
         }
     }
 
@@ -484,11 +505,149 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
         if (grid_location == null) return false;
 
+        releaseFromGrid(player);
+
         createBoat(player, grid_location).thenAccept(boat -> {
             GridBoatHolder holder = new GridBoatHolder(this, grid_location);
 
             holder.addPassenger(boat);
         });
+
+        return true;
+    }
+
+    public boolean isGridEditable() {
+        return raceState == RaceState.GRID;
+    }
+
+    public boolean moveOnGrid(UUID participant, int position) {
+        EventParticipant moving = participants.getParticipantFromId(participant);
+
+        if (moving == null || position < 1 || position > startOrder.size()) return false;
+
+        List<EventParticipant> order = new ArrayList<>(startOrder);
+        order.remove(moving);
+        order.add(position - 1, moving);
+
+        return setStartOrder(order);
+    }
+
+    public boolean reverseGrid(int percent) {
+        return setStartOrder(Seeding.reverse(startOrder, percent));
+    }
+
+    /** @param mode one of the {@link Seeding} modes */
+    public boolean sortGrid(String mode) {
+        return setStartOrder(Seeding.seed(startOrder, EventParticipant::getUuid, mode, track.getId()));
+    }
+
+    private boolean setStartOrder(List<EventParticipant> order) {
+        if (raceState != RaceState.GRID) return false;
+
+        startOrder.clear();
+        startOrder.addAll(order);
+        regrid();
+
+        return true;
+    }
+
+    private void regrid() {
+        tower.clear();
+
+        for (EventParticipant participant : startOrder) {
+            RaceParticipant racer = getRacer(participant.getUuid());
+            towerEntryCache.put(racer, tower.add(racer));
+        }
+
+        for (Player player : participants.getActivelyParticipatingPlayers()) {
+            if (player.getInstance() == this) gridPlayer(player);
+        }
+
+        MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
+    }
+
+    public boolean setGhosted(UUID participant, boolean ghost) {
+        if (participants.getParticipantFromId(participant) == null) return false;
+
+        if (ghost) ghosted.add(participant);
+        else ghosted.remove(participant);
+
+        refreshGhosts();
+        MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
+
+        return true;
+    }
+
+    public boolean isGhosted(UUID participant) {
+        return ghosted.contains(participant);
+    }
+
+    private void updateDeltaGhosts() {
+        if (ghostingDelta <= 0 || !collisions) return;
+
+        List<RaceParticipant> order = new ArrayList<>();
+        for (ForwardOrdering<RaceParticipant>.Entry entry : tower) order.add(entry.getItem());
+
+        Map<UUID, Set<UUID>> hidden = new HashMap<>();
+
+        for (int ahead = 0; ahead < order.size(); ahead++) {
+            for (int behind = ahead + 1; behind < order.size(); behind++) {
+                @Nullable Long gap = order.get(behind).getGapTo(order.get(ahead));
+
+                if (gap == null || gap < ghostingDelta) continue;
+
+                hidden.computeIfAbsent(getParticipantId(order.get(ahead)), _ -> new HashSet<>())
+                        .add(getParticipantId(order.get(behind)));
+            }
+        }
+
+        if (hidden.equals(deltaGhosted)) return;
+
+        deltaGhosted = hidden;
+        refreshGhosts();
+    }
+
+    private void refreshGhosts() {
+        getPlayers().forEach(Player::updateViewerRule);
+    }
+
+    private boolean canSee(Player viewer, Entity entity) {
+        @Nullable EventParticipant looking = participants.getParticipantFromActivePlayer(viewer);
+
+        if (looking == null) return true;
+
+        @Nullable Player other = entity instanceof Player player ? player
+                : entity instanceof Boat boat ? boat.getPassengers().stream()
+                        .filter(Player.class::isInstance)
+                        .map(Player.class::cast)
+                        .findFirst().orElse(null)
+                : null;
+
+        if (other == null || other == viewer) return true;
+
+        @Nullable EventParticipant seen = participants.getParticipantFromActivePlayer(other);
+
+        if (seen == null) return true;
+        if (ghosted.contains(seen.getUuid())) return false;
+
+        return !deltaGhosted.getOrDefault(looking.getUuid(), Set.of()).contains(seen.getUuid());
+    }
+
+    @Override
+    public boolean quit(Player player) {
+        EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+
+        if (participant == null) return false;
+
+        releaseFromGrid(player);
+        ghosted.remove(participant.getUuid());
+
+        tower.remove(towerEntryCache.remove(getRacer(participant.getUuid())));
+        participants.removeParticipant(participant);
+
+        if (startOrder.remove(participant) && raceState == RaceState.GRID) regrid();
+
+        MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
 
         return true;
     }
@@ -572,6 +731,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     public void consume(Player player) {
         super.consume(player);
         interfaceHolder.startWatching(player);
+        player.updateViewerRule(entity -> canSee(player, entity));
     }
 
     @Override
@@ -579,6 +739,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         super.drop(player);
         player.getInventory().clear();
         interfaceHolder.stopWatching(player);
+        player.updateViewerRule(null);
     }
 
     @Override
@@ -652,6 +813,12 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         public ForwardOrdering<RaceParticipant>.Entry getTowerEntry() {
             return towerEntryCache.get(this);
         };
+
+        public Component getDisplayName() {
+            return isGhosted(getParticipantId(this))
+                    ? Component.text("\uD83D\uDC7B ").append(name).color(NamedTextColor.GRAY)
+                    : name;
+        }
 
         public Component getName() {
             return name;

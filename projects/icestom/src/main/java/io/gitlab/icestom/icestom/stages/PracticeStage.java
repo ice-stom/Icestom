@@ -15,7 +15,7 @@ import net.minestom.server.entity.Player;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-public class PracticeStage extends TimeTrialingInstance implements TrackEventStage, Stateful<PracticeStage.PracticeState>, ParticipantStoreHolder, LateJoinable {
+public class PracticeStage extends TimeTrialingInstance implements TrackEventStage, Stateful<PracticeStage.PracticeState>, ParticipantStoreHolder, LateJoinable, Quittable {
 
     private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
     private final String stageName;
@@ -110,6 +110,17 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
 
             consume(player);
         }
+    }
+
+    @Override
+    public boolean quit(Player player) {
+        EventParticipant participant = participantStore.getParticipantFromActivePlayer(player);
+
+        if (participant == null) return false;
+
+        participantStore.removeParticipant(participant);
+
+        return true;
     }
 
     public enum PracticeState {

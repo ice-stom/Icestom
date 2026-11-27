@@ -174,7 +174,17 @@ public class IceStom {
                         StageOption.number("laps", "Laps", "How many laps to complete", 3, 1d, null),
                         StageOption.number("pits", "Pit stops", "How many pit stops are required", 0, 0d, null),
                         StageOption.bool("collisions", "Collisions", "Whether players collide with each other (needs OpenBoatUtils)", true),
-                        StageOption.bool("allow_exclusive", "Allow Exclusive", "Allow this track to request its own world data (required for tracks that mutate the world)", false)
+                        StageOption.bool("allow_exclusive", "Allow Exclusive", "Allow this track to request its own world data (required for tracks that mutate the world)", false),
+                        StageOption.number("ghosting_delta", "Ghosting delta", "Seconds a driver has to be behind before the drivers ahead stop seeing them. 0 is disabled.", 0, 0d, null),
+                        StageOption.number("heats", "Heats", "How many heats, 0 for unlimited", 0, 0d, null),
+                        StageOption.number("heat_size", "Heat size", "Most drivers per heat, 0 for unlimited", 0, 0d, null),
+                        StageOption.choice("heat_fill", "Heat seeding", "What to order by: previous heat, time trial or random", "results",
+                                "results", "time_trial", "random"),
+                        StageOption.choice("heat_split", "Heat split", "Fill: best drivers fill heat 1, the rest overflow into the next. Even: equal blocks (top half, bottom half). Zipper: 1st to heat 1, 2nd to heat 2, and so on", "fill",
+                                "fill", "even", "zipper"),
+                        StageOption.choice("heat_order", "Heat order", "Which heat races first", "first_to_last",
+                                "first_to_last", "last_to_first"),
+                        StageOption.number("promote", "Promote", "The top x also race in the next heat", 0, 0d, null)
                 ));
         stageRegistry.register(Key.key(NAMESPACE, "qualifying"), QualifyingStage.class, QualifyingStage::create,
                 StageSchema.of(
@@ -187,7 +197,16 @@ public class IceStom {
                                 "fastest", "nth_fastest", "consecutive", "best_laps"),
                         StageOption.number("ranking_laps", "Ranking laps", "Which fastest lap (nth_fastest), or how many laps (consecutive, best_laps)", 1, 1d, null),
                         StageOption.choice("reset", "Reset", "When a player returns to the start", "on_request",
-                                "after_lap", "on_request", "never")
+                                "after_lap", "on_request", "never"),
+                        StageOption.number("heats", "Heats", "How many heats, 0 for unlimited", 0, 0d, null),
+                        StageOption.number("heat_size", "Heat size", "Most drivers per heat, 0 for unlimited", 0, 0d, null),
+                        StageOption.choice("heat_fill", "Heat seeding", "What to order by: previous heat, time trial or random", "results",
+                                "results", "time_trial", "random"),
+                        StageOption.choice("heat_split", "Heat split", "Fill: best drivers fill heat 1, the rest overflow into the next. Even: equal blocks (top half, bottom half). Zipper: 1st to heat 1, 2nd to heat 2, and so on", "fill",
+                                "fill", "even", "zipper"),
+                        StageOption.choice("heat_order", "Heat order", "Which heat races first", "first_to_last",
+                                "first_to_last", "last_to_first"),
+                        StageOption.number("promote", "Promote", "The top x also race in the next heat", 0, 0d, null)
                 ));
         stageRegistry.register(Key.key(NAMESPACE, "podium"), PodiumStage.class, PodiumStage::create,
                 StageSchema.of(

@@ -3,7 +3,10 @@ package io.gitlab.icestom.icestom.event.lua;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.event.IceStomEvent;
+import io.gitlab.icestom.icestom.event.HeatPlan;
 import io.gitlab.icestom.icestom.event.Result;
+import io.gitlab.icestom.icestom.event.Seeding;
+import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
 import io.gitlab.icestom.lua.EmptyModuleResolver;
 import io.gitlab.icestom.lua.LuaMethod;
 import io.gitlab.icestom.lua.LuaPrint;
@@ -119,6 +122,51 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
         addStage(stage);
 
         return new LuaStage(stage);
+    }
+
+    @LuaMethod("run_heats")
+    protected List<Result<EventParticipant>> runHeats(String key, Map<String, Object> options, List<Result<EventParticipant>> results) {
+        if (!(options.getOrDefault("heat_fill", Seeding.KEEP) instanceof String fill)) throw new InvalidStageArgumentsException("'heat_fill' isn't a string");
+        if (!(options.get("name") instanceof String name)) throw new InvalidStageArgumentsException("'name' isn't a string");
+
+        String track = options.get("track") instanceof String id ? id : "";
+
+        HeatPlan plan = HeatPlan.of(options);
+        List<List<Result<EventParticipant>>> heats = plan.assign(
+                Seeding.seed(results, result -> result.getParticipant().getUuid(), fill, track)
+        );
+
+        Map<Integer, List<Result<EventParticipant>>> heatResults = new HashMap<>();
+        List<Result<EventParticipant>> promoted = List.of();
+
+        for (int heat : plan.runOrder(heats.size())) {
+            List<Result<EventParticipant>> entrants = new ArrayList<>(heats.get(heat));
+            entrants.addAll(promoted);
+
+            if (entrants.isEmpty()) continue;
+
+            Map<String, Object> heatOptions = new HashMap<>(options);
+            if (heats.size() > 1) heatOptions.put("name", name + " Heat " + (heat + 1));
+
+            EventStage stage = EventStage.makeStage(Key.key(key), heatOptions).join();
+            addStage(stage);
+
+            List<Result<EventParticipant>> finished = stage.begin(entrants).join();
+            heatResults.put(heat, finished);
+
+            promoted = List.copyOf(finished.subList(0, Math.min(plan.promote(), finished.size())));
+        }
+
+        List<Result<EventParticipant>> combined = new ArrayList<>();
+        Set<EventParticipant> placed = new HashSet<>();
+
+        for (int heat : plan.rankOrder(heats.size())) {
+            for (Result<EventParticipant> result : heatResults.getOrDefault(heat, List.of())) {
+                if (placed.add(result.getParticipant())) combined.add(result);
+            }
+        }
+
+        return combined;
     }
 
     @LuaMethod("makeStage")

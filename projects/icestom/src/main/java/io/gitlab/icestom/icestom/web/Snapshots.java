@@ -8,7 +8,10 @@ import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.event.IceStomEvent;
 import io.gitlab.icestom.icestom.event.stage.StageOption;
 import io.gitlab.icestom.icestom.event.stage.StageSchema;
+import io.gitlab.icestom.icestom.event.Signups;
 import io.gitlab.icestom.icestom.event.Stateful;
+import io.gitlab.icestom.icestom.stages.race.RaceStage;
+import io.gitlab.icestom.icestom.util.UsernameCache;
 import net.kyori.adventure.key.Key;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
@@ -17,7 +20,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 final class Snapshots {
 
@@ -48,7 +53,43 @@ final class Snapshots {
 
         root.add("players", players);
 
+        root.add("signups", IceStom.getInstance().getEventManager().readSignups(Snapshots::signups));
+
         return root;
+    }
+
+    private static JsonObject signups(Map<String, Signups> all) {
+        JsonObject json = new JsonObject();
+
+        all.forEach((definition, sheet) -> {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("open", sheet.isOpen());
+            entry.add("drivers", signedPlayers(sheet.getDrivers()));
+            entry.add("reserves", signedPlayers(sheet.getReserves()));
+
+            json.add(definition, entry);
+        });
+
+        return json;
+    }
+
+    private static JsonArray signedPlayers(List<UUID> uuids) {
+        JsonArray array = new JsonArray();
+
+        for (UUID uuid : uuids) {
+            String name = UsernameCache.getUsernameCached(uuid);
+
+            if (name == null) UsernameCache.getUsername(uuid);
+
+            JsonObject json = new JsonObject();
+            json.addProperty("uuid", uuid.toString());
+            json.addProperty("name", name == null ? uuid.toString() : name);
+            json.addProperty("online", MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(uuid) != null);
+
+            array.add(json);
+        }
+
+        return array;
     }
 
     private static JsonObject event(IceStomEvent<EventParticipant> event, Set<Player> busy) {
@@ -109,6 +150,25 @@ final class Snapshots {
         }
 
         json.add("players", players);
+
+        if (stage instanceof RaceStage race) {
+            JsonObject grid = new JsonObject();
+            grid.addProperty("editable", race.isGridEditable());
+
+            JsonArray drivers = new JsonArray();
+
+            for (EventParticipant participant : race.getStartOrder()) {
+                JsonObject driver = new JsonObject();
+                driver.addProperty("participant", participant.getUuid().toString());
+                driver.addProperty("name", participant.getCurrentPlayer().getUsername());
+                driver.addProperty("ghosted", race.isGhosted(participant.getUuid()));
+
+                drivers.add(driver);
+            }
+
+            grid.add("drivers", drivers);
+            json.add("grid", grid);
+        }
 
         return json;
     }

@@ -4,6 +4,7 @@ import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
 import io.gitlab.icestom.icestom.event.ParticipantStoreHolder;
+import io.gitlab.icestom.icestom.event.Quittable;
 import io.gitlab.icestom.icestom.event.Stateful;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.Result;
@@ -29,7 +30,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-public class QualifyingStage extends TimeTrialingInstance implements TrackEventStage, TowerHolder<QualifyingStage.Qualifier>, ParticipantStoreHolder, Stateful<QualifyingStage.QualifyingState> {
+public class QualifyingStage extends TimeTrialingInstance implements TrackEventStage, TowerHolder<QualifyingStage.Qualifier>, ParticipantStoreHolder, Stateful<QualifyingStage.QualifyingState>, Quittable {
 
     private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
     private final String stageName;
@@ -268,6 +269,20 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
         Qualifier qualifier = new Qualifier(participant);
         qualifiers.put(participant.getUuid(), qualifier);
         qualifier.towerEntry = tower.add(qualifier);
+    }
+
+    @Override
+    public boolean quit(Player player) {
+        EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+
+        if (participant == null) return false;
+
+        if (player.getVehicle() instanceof Boat boat && boat.getVehicle() instanceof GridBoatHolder holder) holder.remove();
+
+        tower.remove(qualifiers.remove(participant.getUuid()).getTowerEntry());
+        participants.removeParticipant(participant);
+
+        return true;
     }
 
     @Override

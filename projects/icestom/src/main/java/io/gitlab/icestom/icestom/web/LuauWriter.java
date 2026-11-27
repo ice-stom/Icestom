@@ -27,8 +27,12 @@ final class LuauWriter {
         out.append("local function run(event, results)\n");
 
         for (EventDocument.Stage stage : document.stages()) {
+            boolean heats = (stage.options().get("heat_size") instanceof Number size && size.intValue() > 0)
+                    || (stage.options().get("heats") instanceof Number count && count.intValue() > 1);
+
             out.append("    do\n");
-            out.append("        local stage = event:makeStage(").append(quote(stage.type())).append(", {\n");
+            out.append(heats ? "        results = event:run_heats(" : "        local stage = event:make_stage(")
+                    .append(quote(stage.type())).append(", {\n");
             out.append("            name = ").append(quote(stage.name())).append(",\n");
 
             for (Map.Entry<String, Object> option : stage.options().entrySet()) {
@@ -41,9 +45,14 @@ final class LuauWriter {
                         .append(",\n");
             }
 
-            out.append("        })\n");
-            out.append('\n');
-            out.append("        results = stage:begin(results):join()\n");
+            if (heats) {
+                out.append("        }, results)\n");
+            } else {
+                out.append("        })\n");
+                out.append('\n');
+                out.append("        results = stage:begin(results):join()\n");
+            }
+
             out.append("    end\n");
             out.append('\n');
         }

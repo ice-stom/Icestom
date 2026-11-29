@@ -54,26 +54,14 @@ dependencies {
     implementation(libs.bundles.jline)
 }
 
-val panelSiteDir = providers.gradleProperty("icestom.panelSite").orNull
-    ?.let { file(it) }
-    ?: file("../../../IcestomSite/site")
+val siteProject = project(":site")
 
 val bundlePanelSite = tasks.register<Sync>("bundlePanelSite") {
-    description = "Copies the event panel site into the jar under web/."
+    description = "Copies the built event panel site into the jar under web/."
 
+    dependsOn(":site:assembleDist")
     into(layout.buildDirectory.dir("generated/panel-site/web"))
-
-    if (panelSiteDir.isDirectory) {
-        from(panelSiteDir)
-    } else {
-        doFirst {
-            logger.warn(
-                "Panel site not found at {}. The jar will build without it and /panel will 404. " +
-                    "Clone IcestomSite next to this repository, or set -Picestom.panelSite=<path>.",
-                panelSiteDir,
-            )
-        }
-    }
+    from(siteProject.layout.buildDirectory.dir("dist"))
 }
 
 sourceSets["main"].resources.srcDir(layout.buildDirectory.dir("generated/panel-site"))

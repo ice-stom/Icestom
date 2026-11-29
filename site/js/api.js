@@ -64,6 +64,15 @@ export const api = {
     cancelEvent: (id) => request('DELETE', `events/${encodeURIComponent(id)}`),
     transition: (id, stage, transition) =>
         request('POST', `events/${encodeURIComponent(id)}/transition`, { stage, transition }),
+    ghost: (id, stage, participant, ghosted) =>
+        request('POST', `events/${encodeURIComponent(id)}/ghost`, { stage, participant, ghosted }),
+    editGrid: (id, stage, change) =>
+        request('POST', `events/${encodeURIComponent(id)}/grid`, { stage, ...change }),
+
+    editSignups: (definition, action) =>
+        request('POST', `signups/${encodeURIComponent(definition)}`, { action }),
+    removeSignup: (definition, uuid) =>
+        request('DELETE', `signups/${encodeURIComponent(definition)}/${encodeURIComponent(uuid)}`),
 };
 
 export function openStream({ onState, onOpen, onError }) {

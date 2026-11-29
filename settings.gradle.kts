@@ -6,7 +6,8 @@ include(
     ":linefold",
     ":protocol",
     ":tracklua",
-    ":lua"
+    ":lua",
+    ":site"
 )
 
 project(":icestom").projectDir = file("projects/icestom")
@@ -15,3 +16,4 @@ project(":linefold").projectDir = file("projects/linefold")
 project(":protocol").projectDir = file("projects/protocol")
 project(":tracklua").projectDir = file("projects/tracklua")
 project(":lua").projectDir = file("projects/lua")
+project(":site").projectDir = file("projects/site")

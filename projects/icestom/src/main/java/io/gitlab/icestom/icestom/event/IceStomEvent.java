@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 public abstract class IceStomEvent<Participant extends EventParticipant> implements EventStage {
     private final UUID id = UUID.randomUUID();
 
+    private final String name;
+
     private final List<EventStage> stages = new ArrayList<>();
 
     private final EventCountdown countdown = new EventCountdown(this);
@@ -31,7 +33,9 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
 
     protected final CompletableFuture<CompletableFuture<List<Result<EventParticipant>>>> futureResultsFuture = new CompletableFuture<>();
 
-    public IceStomEvent() {}
+    public IceStomEvent(String name) {
+        this.name = name;
+    }
 
     protected void addStage(EventStage stage) {
         stages.add(stage);
@@ -52,6 +56,10 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
 
     public UUID getId() {
         return id;
+    }
+
+    public String getName() {
+        return name;
     }
 
     public boolean isRunning() {

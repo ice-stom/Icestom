@@ -174,6 +174,7 @@ public class IceStom {
                         StageOption.number("laps", "Laps", "How many laps to complete", 3, 1d, null),
                         StageOption.number("pits", "Pit stops", "How many pit stops are required", 0, 0d, null),
                         StageOption.bool("collisions", "Collisions", "Whether players collide with each other (needs OpenBoatUtils)", true),
+                        StageOption.bool("low_collisions", "Low collisions", "Boats collide but drivers don't (needs OpenBoatUtils, otherwise full collisions)", false),
                         StageOption.bool("allow_exclusive", "Allow Exclusive", "Allow this track to request its own world data (required for tracks that mutate the world)", false),
                         StageOption.number("ghosting_delta", "Ghosting delta", "Seconds a driver has to be behind before the drivers ahead stop seeing them. 0 is disabled.", 0, 0d, null),
                         StageOption.number("heats", "Heats", "How many heats, 0 for unlimited", 0, 0d, null),

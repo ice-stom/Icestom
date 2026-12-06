@@ -1,5 +1,10 @@
 package io.gitlab.icestom.icestom.stages.race;
 
+import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writePacket;
+import java.io.UncheckedIOException;
+import java.io.IOException;
+import net.minestom.server.network.packet.server.common.PluginMessagePacket;
+import io.github.openboatutils.protocol.channels.OBUSettingsPacket;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
@@ -70,7 +75,23 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     private final int totalLaps;
     private final int totalPits;
+    private static final List<PluginMessagePacket> low_collision_packets;
+
+    static {
+        try {
+            low_collision_packets = List.of(
+                    vanilla_collision_packet,
+                    writePacket(new OBUSettingsPacket.CollisionFilterClear()),
+                    writePacket(new OBUSettingsPacket.CollisionFilterAddEntityType(List.of("minecraft:player", "minecraft:villager", "minecraft:wandering_trader"))),
+                    writePacket(new OBUSettingsPacket.CollisionMode(OBUSettingsPacket.CollisionModes.FILTERED))
+            );
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private final boolean collisions;
+    private final boolean lowCollisions;
     private final long ghostingDelta;
 
     private final Set<UUID> ghosted = new HashSet<>();
@@ -89,7 +110,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     private final String name;
 
-    protected RaceStage(String stageName, TrackLibrary.Ticket ticket, Track track, int totalLaps, int totalPits, boolean collisions, long ghostingDelta) {
+    protected RaceStage(String stageName, TrackLibrary.Ticket ticket, Track track, int totalLaps, int totalPits, boolean collisions, boolean lowCollisions, long ghostingDelta) {
         super(ticket, track);
 
         this.name = stageName;
@@ -97,6 +118,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         this.totalLaps = totalLaps;
         this.totalPits = totalPits;
         this.collisions = collisions;
+        this.lowCollisions = lowCollisions;
         this.ghostingDelta = ghostingDelta;
 
         eventNode().addListener(PlayerUseItemEvent.class, event -> {
@@ -184,6 +206,10 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'collisions' isn't a boolean"));
         }
 
+        if (!(options.getOrDefault("low_collisions", false) instanceof Boolean lowCollisions)) {
+            return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'low_collisions' isn't a boolean"));
+        }
+
         if (!(options.get("allow_exclusive") instanceof Boolean allowExclusive)) {
             return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'allow_exclusive' isn't a boolean"));
         }
@@ -202,7 +228,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         if (laps <= 0) return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'laps' is <= 0"));
         if (pits < 0) return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'pits' is <= 0"));
 
-        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new RaceStage(name, ticket, track, laps, pits, collisions, ghostingDelta), allowExclusive);
+        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new RaceStage(name, ticket, track, laps, pits, collisions, lowCollisions, ghostingDelta), allowExclusive);
     }
 
     @Override
@@ -754,7 +780,9 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             player.setGameMode(GameMode.SPECTATOR);
         }
 
-        player.sendPacket(collisions ? vanilla_collision_packet : no_collision_packet);
+        if (!collisions) player.sendPacket(no_collision_packet);
+        else if (lowCollisions) low_collision_packets.forEach(player::sendPacket);
+        else player.sendPacket(vanilla_collision_packet);
     }
 
     @Override

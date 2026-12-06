@@ -45,6 +45,8 @@ public class EventManager {
 
     private final Map<UUID, ReadyCheck> readyChecks = new HashMap<>();
 
+    private final Map<UUID, String> selectedEvents = new HashMap<>();
+
     private final Path signupsFile;
     private final Map<String, Signups> signups;
 
@@ -87,7 +89,59 @@ public class EventManager {
         return getFinishedEvents().stream().filter(event -> event.getId().equals(id)).findFirst().orElse(null);
     }
 
+    public static String eventName(String definition) {
+        return definition.replaceFirst("[.]luau?$", "");
+    }
+
+    public @Nullable IceStomEvent<EventParticipant> getActiveEvent(String name) {
+        return events.stream().filter(event -> event.getName().equalsIgnoreCase(name)).findFirst().orElse(null);
+    }
+
+    public @Nullable IceStomEvent<EventParticipant> findEvent(String nameOrId, boolean includeFinished) {
+        IceStomEvent<EventParticipant> active = getActiveEvent(nameOrId);
+        if (active != null) return active;
+
+        UUID id = null;
+        try {
+            id = UUID.fromString(nameOrId);
+        } catch (IllegalArgumentException ignored) {}
+
+        if (id != null) {
+            IceStomEvent<EventParticipant> byId = includeFinished ? getEventWithResults(id) : getActiveEvent(id);
+            if (byId != null) return byId;
+        }
+
+        if (!includeFinished) return null;
+
+        for (IceStomEvent<EventParticipant> finished : getFinishedEvents()) {
+            if (finished.getName().equalsIgnoreCase(nameOrId)) return finished;
+        }
+
+        return null;
+    }
+
+    public void selectEvent(UUID player, String name) {
+        selectedEvents.put(player, name);
+    }
+
+    public @Nullable String getSelectedEvent(UUID player) {
+        return selectedEvents.get(player);
+    }
+
+    public boolean cloneDefinition(String source, String target) throws IOException {
+        if (!definitionExists(source) || Files.exists(resolve(target))) return false;
+
+        Files.copy(resolve(source), resolve(target));
+
+        boolean open = readSignups(all -> all.get(source) != null && all.get(source).isOpen());
+        if (open) editSignups(target, sheet -> { sheet.setOpen(true); return null; });
+
+        return true;
+    }
+
     public LuaEvent<EventParticipant> loadLuauEvent(String name) throws IOException, LuauCompileException {
+        if (getActiveEvent(eventName(name)) != null) throw new IllegalStateException(eventName(name) + " is already running");
+
         byte[] source = Files.readAllBytes(resolve(name));
         byte[] bytecode = compiler.compile(source);
 

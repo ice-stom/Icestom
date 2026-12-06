@@ -4,6 +4,7 @@ import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.event.IceStomEvent;
 import io.gitlab.icestom.icestom.event.HeatPlan;
+import io.gitlab.icestom.icestom.event.EventManager;
 import io.gitlab.icestom.icestom.event.Result;
 import io.gitlab.icestom.icestom.event.StageResults;
 import io.gitlab.icestom.icestom.event.Seeding;
@@ -61,6 +62,8 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
     private Integer eventFn;
 
     public LuaEvent(String filename, byte[] bytecode) {
+        super(EventManager.eventName(filename));
+
         lua = vm.newThread();
         threadRef = vm.ref(-1);
         vm.pop(1);

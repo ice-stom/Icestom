@@ -8,6 +8,7 @@ import net.minestom.server.entity.Player;
 public final class Permissions {
 
     public static final String EVENT_RUN = "icestom.event.run";
+    public static final String EVENT_CREATE = "icestom.event.create";
     public static final String EVENT_STAGE = "icestom.event.stage";
     public static final String EVENT_GRID = "icestom.event.grid";
     public static final String EVENT_SIGNUPS = "icestom.event.signups";

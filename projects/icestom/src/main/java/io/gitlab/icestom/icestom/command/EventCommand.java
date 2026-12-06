@@ -38,6 +38,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class EventCommand extends Command {
 
@@ -64,6 +65,7 @@ public class EventCommand extends Command {
         addSubcommand(new EventReadyCheckCommand());
         addSubcommand(new EventSpectateCommand());
         addSubcommand(new EventCountdownCommand());
+        addSubcommand(new EventResultsCommand());
     }
 
     public static class EventRunCommand extends Command {
@@ -1032,6 +1034,108 @@ public class EventCommand extends Command {
                         Argument.component("stage", Component.text(stageName))
                 ));
             });
+        }
+    }
+
+    public static class EventResultsCommand extends Command {
+        public EventResultsCommand() {
+            super("results");
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventResultsCommand::suggestEvents);
+            var stageArgument = ArgumentType.String("stage_name").setSuggestionCallback(EventResultsCommand::suggestResults);
+            var playerArgument = ArgumentType.Word("player");
+
+            addSyntax((sender, context) -> {
+                IceStomEvent<EventParticipant> event = getEvent(sender, context.get(eventArgument));
+                if (event == null) return;
+
+                if (event.getResults().isEmpty()) {
+                    sender.sendMessage(Component.translatable("command.event.results.none", Argument.component("event", Component.text(event.getStageName()))));
+                    return;
+                }
+
+                sender.sendMessage(Component.translatable("command.event.results.list", Argument.component("event", Component.text(event.getStageName()))));
+
+                for (StageResults results : event.getResults()) {
+                    sender.sendMessage(Component.translatable("command.event.results.entry", Argument.component("name", Component.text(results.name())))
+                            .clickEvent(ClickEvent.runCommand("/event results " + event.getId() + " \"" + results.name() + "\"")));
+                }
+            }, eventArgument);
+
+            addSyntax((sender, context) -> {
+                StageResults results = getResults(sender, context.get(eventArgument), context.get(stageArgument));
+                if (results != null) results.format().forEach(sender::sendMessage);
+            }, eventArgument, stageArgument);
+
+            addSyntax((sender, context) -> {
+                StageResults results = getResults(sender, context.get(eventArgument), context.get(stageArgument));
+                if (results == null) return;
+
+                String username = context.get(playerArgument);
+                Result<EventParticipant> result = results.find(username);
+
+                if (result == null) {
+                    sender.sendMessage(Component.translatable("command.event.results.player_not_found",
+                            Argument.component("player", Component.text(username)),
+                            Argument.component("name", Component.text(results.name()))
+                    ));
+                    return;
+                }
+
+                results.formatDriver(result).forEach(sender::sendMessage);
+            }, eventArgument, stageArgument, playerArgument);
+        }
+
+        private static IceStomEvent<EventParticipant> getEvent(CommandSender sender, String eventIdStr) {
+            IceStomEvent<EventParticipant> event = null;
+
+            try {
+                event = IceStom.getInstance().getEventManager().getEventWithResults(UUID.fromString(eventIdStr));
+            } catch (IllegalArgumentException ignored) {}
+
+            if (event == null) {
+                sender.sendMessage(Component.translatable("command.event.results.event_not_found", Argument.component("event", Component.text(eventIdStr))));
+            }
+
+            return event;
+        }
+
+        private static StageResults getResults(CommandSender sender, String eventIdStr, String name) {
+            IceStomEvent<EventParticipant> event = getEvent(sender, eventIdStr);
+            if (event == null) return null;
+
+            StageResults results = event.getResults(name);
+
+            if (results == null) {
+                sender.sendMessage(Component.translatable("command.event.results.not_found", Argument.component("name", Component.text(name))));
+            }
+
+            return results;
+        }
+
+        private static void suggestEvents(CommandSender sender, CommandContext context, Suggestion suggestion) {
+            String input = suggestion.getInput().substring(Math.min(suggestion.getStart(), suggestion.getInput().length())).toLowerCase();
+
+            EventManager manager = IceStom.getInstance().getEventManager();
+
+            Stream.concat(manager.getActiveEvents().stream(), manager.getFinishedEvents().stream())
+                    .filter(event -> event.getId().toString().startsWith(input))
+                    .limit(20)
+                    .forEach(event -> suggestion.addEntry(new SuggestionEntry(event.getId().toString(), Component.text(event.getStageName()))));
+        }
+
+        private static void suggestResults(CommandSender sender, CommandContext context, Suggestion suggestion) {
+            IceStomEvent<EventParticipant> event;
+
+            try {
+                event = IceStom.getInstance().getEventManager().getEventWithResults(UUID.fromString(context.get("event")));
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+
+            if (event == null) return;
+
+            event.getResults().forEach(results -> suggestion.addEntry(new SuggestionEntry(results.name().contains(" ") ? "\"" + results.name() + "\"" : results.name())));
         }
     }
 }

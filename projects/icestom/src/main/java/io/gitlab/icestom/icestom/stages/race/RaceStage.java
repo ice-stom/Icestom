@@ -427,12 +427,14 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
             List<Long> lapTimes = racer.getCompletedLaps().stream().map(TimedLapResultSource::getTime).toList();
 
-            result.set(Key.key(IceStom.NAMESPACE, "completed_laps"), racer.getCompletedLapCount());
-            result.set(Key.key(IceStom.NAMESPACE, "completed_pits"), racer.getCompletedPitCount());
-            result.set(Key.key(IceStom.NAMESPACE, "lap_times"), lapTimes);
-            result.set(Key.key(IceStom.NAMESPACE, "finished"), racer.isFinished());
-            result.set(Key.key(IceStom.NAMESPACE, "disqualified"), racer.isDisqualified());
-            if (racer.isFinished()) result.set(Key.key(IceStom.NAMESPACE, "finish_time"), lapTimes.stream().mapToLong(Long::longValue).sum());
+            result.set(Result.COMPLETED_LAPS, racer.getCompletedLapCount());
+            result.set(Result.COMPLETED_PITS, racer.getCompletedPitCount());
+            result.set(Result.LAP_TIMES, lapTimes);
+            result.set(Result.PIT_LAPS, List.copyOf(racer.pitLaps));
+            result.set(Result.START_POSITION, startOrder.indexOf(participant) + 1);
+            result.set(Result.FINISHED, racer.isFinished());
+            result.set(Result.DISQUALIFIED, racer.isDisqualified());
+            if (racer.isFinished()) result.set(Result.FINISH_TIME, lapTimes.stream().mapToLong(Long::longValue).sum());
 
             results.add(result);
         }
@@ -881,13 +883,12 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         private int nextExpected = 0;
 
         private int completedLapCount = 0;
-        private int completedPitCount = 0;
+        private final List<Integer> pitLaps = new ArrayList<>();
 
         private boolean finished = false;
         private boolean disqualified = false;
 
         private boolean inPit = false;
-        private int pittedOnLap = -1;
 
         private Component name;
 
@@ -966,10 +967,9 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         }
 
         boolean pit() {
-            if (isDone() || pittedOnLap == completedLapCount) return false;
+            if (isDone() || pitLaps.contains(completedLapCount + 1)) return false;
 
-            pittedOnLap = completedLapCount;
-            completedPitCount++;
+            pitLaps.add(completedLapCount + 1);
 
             return true;
         }
@@ -983,8 +983,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             globalCheckpointIndex = -1;
             nextExpected = 0;
             completedLapCount = 0;
-            completedPitCount = 0;
-            pittedOnLap = -1;
+            pitLaps.clear();
 
             finished = false;
             disqualified = false;
@@ -1058,7 +1057,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             return Math.min(completedLapCount + 1, totalLaps);
         }
 
-        public int getCompletedPitCount() { return completedPitCount; }
+        public int getCompletedPitCount() { return pitLaps.size(); }
 
         public boolean isFinished() { return finished; }
 
@@ -1068,6 +1067,6 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
         public boolean isInPit() { return inPit; }
 
-        public boolean hasServedPits() { return completedPitCount >= totalPits; }
+        public boolean hasServedPits() { return pitLaps.size() >= totalPits; }
     }
 }

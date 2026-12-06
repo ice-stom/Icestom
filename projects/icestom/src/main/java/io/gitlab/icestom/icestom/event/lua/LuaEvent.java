@@ -5,6 +5,7 @@ import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.event.IceStomEvent;
 import io.gitlab.icestom.icestom.event.HeatPlan;
 import io.gitlab.icestom.icestom.event.Result;
+import io.gitlab.icestom.icestom.event.StageResults;
 import io.gitlab.icestom.icestom.event.Seeding;
 import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
 import io.gitlab.icestom.lua.EmptyModuleResolver;
@@ -161,6 +162,8 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
             }
         }
 
+        if (heats.size() > 1) recordResults(new StageResults(name, combined, false));
+
         return combined;
     }
 
@@ -203,6 +206,8 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
             );
 
             lua.pop(1);
+
+            recordResults(new StageResults(getStageName(), output, true));
 
             return output;
         }));

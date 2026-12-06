@@ -23,6 +23,10 @@ public interface EventStage extends PlayerHolder {
 
     void cleanup();
 
+    default boolean recordsResults() {
+        return true;
+    }
+
     default void teleportAllParticipants(List<Result<EventParticipant>> results) {
         for (Result<EventParticipant> result : results) {
             bringIn(result.getParticipant());

@@ -42,6 +42,8 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
 
     private final ParticipantStore participantStore = new ParticipantStore();
 
+    private List<Result<EventParticipant>> results = List.of();
+
     private final String stageName;
 
     private PodiumState state = PodiumState.INIT;
@@ -75,12 +77,19 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
     }
 
     @Override
+    public boolean recordsResults() {
+        return false;
+    }
+
+    @Override
     public String getStageName() {
         return stageName;
     }
 
     @Override
     public CompletableFuture<List<Result<EventParticipant>>> begin(List<Result<EventParticipant>> results) {
+        this.results = List.copyOf(results);
+
         MinecraftServer.getInstanceManager()
                 .registerSharedInstance(this);
 
@@ -197,12 +206,6 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
     private void end() {
         if (state != PodiumState.PODIUM && state != PodiumState.CELEBRATION) return;
         state = PodiumState.END;
-
-        List<Result<EventParticipant>> results = new ArrayList<>();
-
-        for (EventParticipant participant : participantStore.getParticipants()) {
-            results.add(new Result<>(participant));
-        }
 
         future.complete(results);
     }

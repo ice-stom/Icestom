@@ -2,9 +2,12 @@ package io.gitlab.icestom.icestom.event;
 
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.event.EventResultsEvent;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.instance.PlayerHolder;
 import io.gitlab.icestom.icestom.instance.SpawnInstance;
+import net.kyori.adventure.text.Component;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
 import org.jetbrains.annotations.Nullable;
@@ -14,6 +17,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 public abstract class IceStomEvent<Participant extends EventParticipant> implements EventStage {
@@ -22,6 +26,8 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
     private final List<EventStage> stages = new ArrayList<>();
 
     private final EventCountdown countdown = new EventCountdown(this);
+
+    private final List<StageResults> results = new CopyOnWriteArrayList<>();
 
     protected final CompletableFuture<CompletableFuture<List<Result<EventParticipant>>>> futureResultsFuture = new CompletableFuture<>();
 
@@ -90,7 +96,11 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
     }
 
     public CompletableFuture<List<Result<EventParticipant>>> beginStage(EventStage stage, List<Result<EventParticipant>> results) {
-        CompletableFuture<List<Result<EventParticipant>>> future = stage.begin(results);
+        CompletableFuture<List<Result<EventParticipant>>> future = stage.begin(results)
+                .thenApply(finished -> {
+                    if (stage.recordsResults()) recordResults(new StageResults(stage.getStageName(), finished, false));
+                    return finished;
+                });
 
         for (EventStage previous : stages) {
             if (previous == stage || !hasEnded(previous)) continue;
@@ -103,6 +113,25 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
         }
 
         return future;
+    }
+
+    public List<StageResults> getResults() {
+        return results;
+    }
+
+    public @Nullable StageResults getResults(String name) {
+        return results.stream().filter(stageResults -> stageResults.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+    }
+
+    protected void recordResults(StageResults stageResults) {
+        results.add(stageResults);
+
+        MinecraftServer.getGlobalEventHandler().call(new EventResultsEvent(this, stageResults));
+
+        if (!stageResults.isFinal() && !stageResults.hasLaps()) return;
+
+        List<Component> lines = stageResults.format();
+        for (Player player : getPlayers()) lines.forEach(player::sendMessage);
     }
 
     public boolean spectate(Player player) {

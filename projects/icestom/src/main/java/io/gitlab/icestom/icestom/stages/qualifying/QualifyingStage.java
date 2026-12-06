@@ -411,8 +411,9 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
         Result<EventParticipant> toResult() {
             Result<EventParticipant> result = new Result<>(participant);
 
-            result.set(Key.key(IceStom.NAMESPACE, "completed_laps"), lapTimes.size());
-            if (qualifyingTime != null) result.set(Key.key(IceStom.NAMESPACE, "qualifying_time"), qualifyingTime);
+            result.set(Result.COMPLETED_LAPS, lapTimes.size());
+            result.set(Result.LAP_TIMES, List.copyOf(lapTimes));
+            if (qualifyingTime != null) result.set(Result.QUALIFYING_TIME, qualifyingTime);
 
             return result;
         }

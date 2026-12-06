@@ -37,7 +37,11 @@ public class EventManager {
     private final Path folder;
     private final LuauCompiler compiler = LuauCompiler.builder().build();
 
+    private static final int FINISHED_EVENTS_KEPT = 20;
+
     private final Set<IceStomEvent<EventParticipant>> events = new HashSet<>();
+
+    private final Deque<IceStomEvent<EventParticipant>> finishedEvents = new ArrayDeque<>();
 
     private final Map<UUID, ReadyCheck> readyChecks = new HashMap<>();
 
@@ -70,6 +74,19 @@ public class EventManager {
                 .orElse(null);
     }
 
+    public List<IceStomEvent<EventParticipant>> getFinishedEvents() {
+        synchronized (finishedEvents) {
+            return List.copyOf(finishedEvents);
+        }
+    }
+
+    public @Nullable IceStomEvent<EventParticipant> getEventWithResults(UUID id) {
+        IceStomEvent<EventParticipant> active = getActiveEvent(id);
+        if (active != null) return active;
+
+        return getFinishedEvents().stream().filter(event -> event.getId().equals(id)).findFirst().orElse(null);
+    }
+
     public LuaEvent<EventParticipant> loadLuauEvent(String name) throws IOException, LuauCompileException {
         byte[] source = Files.readAllBytes(resolve(name));
         byte[] bytecode = compiler.compile(source);
@@ -81,6 +98,11 @@ public class EventManager {
         luaEvent.futureResultsFuture.thenAccept(resultsFuture -> resultsFuture.thenRun(() -> {
             luaEvent.cleanup();
             events.remove(luaEvent);
+
+            synchronized (finishedEvents) {
+                finishedEvents.addFirst(luaEvent);
+                if (finishedEvents.size() > FINISHED_EVENTS_KEPT) finishedEvents.removeLast();
+            }
         }));
 
         return luaEvent;

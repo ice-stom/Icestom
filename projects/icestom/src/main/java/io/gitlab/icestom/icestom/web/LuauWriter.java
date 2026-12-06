@@ -6,7 +6,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 
-final class LuauWriter {
+public final class LuauWriter {
 
     private static final String MARKER = "-- @panel ";
 
@@ -65,7 +65,7 @@ final class LuauWriter {
         return out.toString();
     }
 
-    static @Nullable EventDocument read(String source) {
+    public static @Nullable EventDocument read(String source) {
         for (String line : source.split("\r?\n")) {
             String trimmed = line.trim();
 

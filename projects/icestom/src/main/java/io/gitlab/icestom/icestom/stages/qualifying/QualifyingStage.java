@@ -3,6 +3,7 @@ package io.gitlab.icestom.icestom.stages.qualifying;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
+import io.gitlab.icestom.icestom.event.LateJoinable;
 import io.gitlab.icestom.icestom.event.ParticipantStoreHolder;
 import io.gitlab.icestom.icestom.event.Quittable;
 import io.gitlab.icestom.icestom.event.Stateful;
@@ -30,7 +31,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-public class QualifyingStage extends TimeTrialingInstance implements TrackEventStage, TowerHolder<QualifyingStage.Qualifier>, ParticipantStoreHolder, Stateful<QualifyingStage.QualifyingState>, Quittable {
+public class QualifyingStage extends TimeTrialingInstance implements TrackEventStage, TowerHolder<QualifyingStage.Qualifier>, ParticipantStoreHolder, Stateful<QualifyingStage.QualifyingState>, Quittable, LateJoinable {
 
     private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
     private final String stageName;
@@ -238,6 +239,13 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     }
 
     @Override
+    protected boolean isLockedInBoat(Player player) {
+        if (!participants.isPlayerActivelyParticipating(player)) return false;
+
+        return state == QualifyingState.COUNTDOWN || shouldTrackPlayer(player);
+    }
+
+    @Override
     public boolean allowsManualReset() {
         return rules.resetMode().allowsManualReset();
     }
@@ -269,6 +277,16 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
         Qualifier qualifier = new Qualifier(participant);
         qualifiers.put(participant.getUuid(), qualifier);
         qualifier.towerEntry = tower.add(qualifier);
+    }
+
+    @Override
+    public boolean joinLate(EventParticipant participant) {
+        if (state == QualifyingState.CHEQUERED_FLAG || state == QualifyingState.END) return false;
+
+        addQualifier(participant);
+        bringIn(participant);
+
+        return true;
     }
 
     @Override

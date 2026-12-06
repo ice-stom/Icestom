@@ -102,14 +102,13 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
     }
 
     @Override
-    public void joinLate(EventParticipant participant) {
+    public boolean joinLate(EventParticipant participant) {
+        if (state != PracticeState.PRACTICE) return false;
+
         participantStore.addParticipant(participant);
+        bringIn(participant);
 
-        for (UUID uuid : participant.getPlayers()) {
-            Player player = MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(uuid);
-
-            consume(player);
-        }
+        return true;
     }
 
     @Override

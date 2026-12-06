@@ -24,18 +24,22 @@ public interface EventStage extends PlayerHolder {
     void cleanup();
 
     default void teleportAllParticipants(List<Result<EventParticipant>> results) {
+        for (Result<EventParticipant> result : results) {
+            bringIn(result.getParticipant());
+        }
+    }
+
+    default void bringIn(EventParticipant participant) {
         ConnectionManager connectionManager = MinecraftServer.getConnectionManager();
 
-        for (Result<EventParticipant> result : results) {
-            for (UUID participant : result.getParticipant().getPlayers()) {
-                Player player = connectionManager.getOnlinePlayerByUuid(participant);
+        for (UUID uuid : participant.getPlayers()) {
+            Player player = connectionManager.getOnlinePlayerByUuid(uuid);
 
-                if (player == null) continue;
+            if (player == null) continue;
 
-                if (player.getInstance() instanceof PlayerHolder holder) {
-                    holder.drop(player);
-                    this.consume(player);
-                }
+            if (player.getInstance() instanceof PlayerHolder holder) {
+                holder.drop(player);
+                this.consume(player);
             }
         }
     }

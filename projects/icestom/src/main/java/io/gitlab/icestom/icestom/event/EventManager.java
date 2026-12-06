@@ -7,6 +7,8 @@ import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.lua.LuaEvent;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
+import io.gitlab.icestom.icestom.web.EventDocument;
+import io.gitlab.icestom.icestom.web.LuauWriter;
 import net.hollowcube.luau.compiler.LuauCompileException;
 import net.hollowcube.luau.compiler.LuauCompiler;
 import net.minestom.server.MinecraftServer;
@@ -36,6 +38,8 @@ public class EventManager {
     private final LuauCompiler compiler = LuauCompiler.builder().build();
 
     private final Set<IceStomEvent<EventParticipant>> events = new HashSet<>();
+
+    private final Map<UUID, ReadyCheck> readyChecks = new HashMap<>();
 
     private final Path signupsFile;
     private final Map<String, Signups> signups;
@@ -96,6 +100,8 @@ public class EventManager {
     public EventStage findParticipatingStage(Player player) {
         for (IceStomEvent<EventParticipant> activeEvent : events) {
             for (EventStage loadedStage : activeEvent.getLoadedStages()) {
+                if (hasEnded(loadedStage)) continue;
+
                 if (loadedStage instanceof ParticipantStoreHolder holder) {
                     if (holder.getParticipants().isPlayerParticipating(player.getUuid())) {
                         return loadedStage;
@@ -108,11 +114,53 @@ public class EventManager {
     }
 
     public boolean quit(Player player) {
-        if (!(player.getInstance() instanceof Quittable stage) || !stage.quit(player)) return false;
+        return player.getInstance() instanceof EventStage stage && remove(stage, player);
+    }
 
-        ((EventStage) stage).drop(player);
-        IceStom.getInstance().getSpawnInstance().consume(player);
+    public boolean remove(EventStage stage, Player player) {
+        if (!(stage instanceof Quittable quittable) || !quittable.quit(player)) return false;
 
+        Player online = MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(player.getUuid());
+
+        if (online != null && online.getInstance() == stage) {
+            stage.drop(online);
+            IceStom.getInstance().getSpawnInstance().consume(online);
+        }
+
+        return true;
+    }
+
+    private static boolean hasEnded(EventStage stage) {
+        return stage instanceof Stateful<?> stateful && stateful.getState().name().equals("END");
+    }
+
+    public boolean joinLate(EventStage stage, Player player) {
+        if (!(player instanceof EventParticipant participant) || findParticipatingStage(player) != null) return false;
+
+        return stage instanceof LateJoinable joinable && joinable.joinLate(participant);
+    }
+
+    public void readyCheck(Player initiator, ParticipantStoreHolder stage) {
+        ReadyCheck existing = readyChecks.get(initiator.getUuid());
+
+        if (existing == null) {
+            List<UUID> drivers = stage.getParticipants().getParticipants().stream()
+                    .map(participant -> participant.getCurrentPlayer().getUuid())
+                    .toList();
+
+            existing = new ReadyCheck(initiator, drivers, () -> readyChecks.remove(initiator.getUuid()));
+            readyChecks.put(initiator.getUuid(), existing);
+        }
+
+        existing.open();
+    }
+
+    public boolean endReadyCheck(Player initiator) {
+        ReadyCheck check = readyChecks.get(initiator.getUuid());
+
+        if (check == null) return false;
+
+        check.end();
         return true;
     }
 
@@ -136,7 +184,7 @@ public class EventManager {
         return read.apply(Collections.unmodifiableMap(signups));
     }
 
-    public List<Player> getSignedUpPlayers(String definition) {
+    public List<Player> getSignedUpPlayers(String definition, boolean drivers, boolean reserves) {
         return readSignups(all -> {
             Signups sheet = all.get(definition);
 
@@ -144,11 +192,27 @@ public class EventManager {
 
             List<Player> players = new ArrayList<>();
 
-            for (UUID uuid : sheet.getDrivers()) addOnline(players, uuid);
-            for (UUID uuid : sheet.getReserves()) addOnline(players, uuid);
+            if (drivers) for (UUID uuid : sheet.getDrivers()) addOnline(players, uuid);
+            if (reserves) for (UUID uuid : sheet.getReserves()) addOnline(players, uuid);
 
             return players;
         });
+    }
+
+    public @Nullable String getTrack(String definition) {
+        try {
+            EventDocument document = LuauWriter.read(readDefinition(definition));
+
+            if (document == null) return null;
+
+            return document.stages().stream()
+                    .map(stage -> stage.options().get("track"))
+                    .filter(String.class::isInstance)
+                    .map(String.class::cast)
+                    .findFirst().orElse(null);
+        } catch (IOException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static void addOnline(List<Player> players, UUID uuid) {

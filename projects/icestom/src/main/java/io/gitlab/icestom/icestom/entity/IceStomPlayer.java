@@ -7,6 +7,7 @@ import io.gitlab.icestom.icestom.ui.theme.Themes;
 import io.gitlab.icestom.icestom.ui.translation.TranslationManager;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerPluginMessageEvent;
@@ -89,6 +90,16 @@ public class IceStomPlayer extends Player implements EventParticipant {
     @Override
     public void kick(@NonNull Component message) {
         super.kick(translate(message));
+    }
+
+    @Override
+    public void sendActionBar(@NotNull Component message) {
+        super.sendActionBar(translate(message));
+    }
+
+    @Override
+    public void showTitle(@NotNull Title title) {
+        super.showTitle(Title.title(translate(title.title()), translate(title.subtitle()), title.times()));
     }
 
     @Override

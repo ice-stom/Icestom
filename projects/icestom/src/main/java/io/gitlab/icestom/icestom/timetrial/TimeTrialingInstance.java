@@ -114,6 +114,8 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
         eventNode().addListener(PlayerStartSneakingEvent.class, event -> {
             final Player player = event.getPlayer();
 
+            if (isLockedInBoat(player)) return;
+
             endTimeTrial(player.getUuid());
             removeBoat(player);
         });
@@ -124,6 +126,8 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
 
             if (requested == GameMode.SURVIVAL) requested = GameMode.ADVENTURE;
             if (requested == GameMode.CREATIVE) requested = GameMode.ADVENTURE;
+
+            if (isLockedInBoat(player)) return;
 
             endTimeTrial(player.getUuid());
             removeBoat(player);
@@ -400,6 +404,10 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
         endTimeTrial(player);
 
         if (track.isLooped()) startNextLap.run();
+    }
+
+    protected boolean isLockedInBoat(Player player) {
+        return false;
     }
 
     public boolean allowsManualReset() {

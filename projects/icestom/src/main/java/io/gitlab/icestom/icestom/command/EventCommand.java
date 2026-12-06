@@ -7,10 +7,14 @@ import io.gitlab.icestom.icestom.event.IceStomEvent;
 import io.gitlab.icestom.icestom.event.Result;
 import io.gitlab.icestom.icestom.event.lua.LuaEvent;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
+import io.gitlab.icestom.icestom.stages.qualifying.QualifyingStage;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
+import io.gitlab.icestom.icestom.timetrial.lap.TimeTrialResult;
+import io.gitlab.icestom.icestom.util.TextFormatter;
 import io.gitlab.icestom.icestom.util.UsernameCache;
 import net.hollowcube.luau.compiler.LuauCompileException;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.translation.Argument;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.CommandSender;
@@ -20,11 +24,13 @@ import net.minestom.server.command.builder.arguments.ArgumentType;
 import net.minestom.server.command.builder.suggestion.Suggestion;
 import net.minestom.server.command.builder.suggestion.SuggestionEntry;
 import net.minestom.server.entity.Player;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -50,6 +56,12 @@ public class EventCommand extends Command {
         addSubcommand(new EventGhostCommand("ghost", true));
         addSubcommand(new EventGhostCommand("unghost", false));
         addSubcommand(new EventDisqualifyCommand());
+        addSubcommand(new EventAddCommand());
+        addSubcommand(new EventAddAllCommand());
+        addSubcommand(new EventRemoveCommand());
+        addSubcommand(new EventRemoveOfflineCommand());
+        addSubcommand(new EventBroadcastCommand());
+        addSubcommand(new EventReadyCheckCommand());
     }
 
     public static class EventRunCommand extends Command {
@@ -60,9 +72,13 @@ public class EventCommand extends Command {
 
             var fileArgument = ArgumentType.String("file")
                     .setSuggestionCallback(EventCommand::suggestDefinitions);
+            var entrantsArgument = ArgumentType.Word("entrants").from("auto", "signed", "reserves", "all", "online").setDefaultValue("auto");
+            var orderArgument = ArgumentType.Word("order").from("signup", Seeding.RANDOM, Seeding.TIME_TRIAL).setDefaultValue("signup");
 
             addSyntax((sender, context) -> {
                 String filename = context.get(fileArgument);
+                String entrants = context.get(entrantsArgument);
+                String order = context.get(orderArgument);
 
                 long compileStart = System.currentTimeMillis();
 
@@ -100,8 +116,12 @@ public class EventCommand extends Command {
 
                     List<Result<EventParticipant>> results = new ArrayList<>();
 
-                    List<Player> signedUp = IceStom.getInstance().getEventManager().getSignedUpPlayers(filename);
-                    Collection<Player> players = signedUp.isEmpty() ? IceStom.getInstance().getSpawnInstance().getPlayers() : signedUp;
+                    List<Player> players = entrants(filename, entrants);
+
+                    if (!order.equals("signup")) {
+                        String track = IceStom.getInstance().getEventManager().getTrack(filename);
+                        players = Seeding.seed(players, Player::getUuid, order, track == null ? "" : track);
+                    }
 
                     for (Player player : players) {
                         if (player instanceof EventParticipant participant) {
@@ -131,7 +151,23 @@ public class EventCommand extends Command {
                         }
                     }).thenRun(event::cleanup);
                 });
-            }, fileArgument);
+            }, fileArgument, entrantsArgument, orderArgument);
+        }
+
+        private static List<Player> entrants(String definition, String entrants) {
+            EventManager events = IceStom.getInstance().getEventManager();
+            List<Player> online = List.copyOf(IceStom.getInstance().getSpawnInstance().getPlayers());
+
+            return switch (entrants) {
+                case "signed" -> events.getSignedUpPlayers(definition, true, false);
+                case "reserves" -> events.getSignedUpPlayers(definition, false, true);
+                case "all" -> events.getSignedUpPlayers(definition, true, true);
+                case "online" -> online;
+                default -> {
+                    List<Player> signedUp = events.getSignedUpPlayers(definition, true, true);
+                    yield signedUp.isEmpty() ? online : signedUp;
+                }
+            };
         }
     }
 
@@ -530,20 +566,18 @@ public class EventCommand extends Command {
                     return new Listing(sheet.isOpen(), sheet.getDrivers(), sheet.getReserves());
                 });
 
-                names(listing.drivers()).thenAcceptBoth(names(listing.reserves()), (driverNames, reserveNames) -> {
+                @Nullable String track = IceStom.getInstance().getEventManager().getTrack(definition);
+                List<UUID> drivers = track == null ? listing.drivers() : Seeding.seed(listing.drivers(), uuid -> uuid, Seeding.TIME_TRIAL, track);
+                List<UUID> reserves = track == null ? listing.reserves() : Seeding.seed(listing.reserves(), uuid -> uuid, Seeding.TIME_TRIAL, track);
+
+                names(drivers).thenAcceptBoth(names(reserves), (driverNames, reserveNames) -> {
                     sender.sendMessage(Component.translatable("command.event.signups.header",
                             Argument.component("definition", Component.text(definition)),
                             Argument.component("state", Component.translatable(
                                     listing.open() ? "command.event.signups.state_open" : "command.event.signups.state_closed"))
                     ));
-                    sender.sendMessage(Component.translatable("command.event.signups.drivers",
-                            Argument.component("count", Component.text(listing.drivers().size())),
-                            Argument.component("players", Component.text(driverNames))
-                    ));
-                    sender.sendMessage(Component.translatable("command.event.signups.reserves",
-                            Argument.component("count", Component.text(listing.reserves().size())),
-                            Argument.component("players", Component.text(reserveNames))
-                    ));
+                    section(sender, "drivers", drivers, driverNames, track);
+                    section(sender, "reserves", reserves, reserveNames, track);
                 });
             }, definitionArgument);
 
@@ -582,15 +616,34 @@ public class EventCommand extends Command {
             return false;
         }
 
-        private static CompletableFuture<String> names(List<UUID> players) {
-            if (players.isEmpty()) return CompletableFuture.completedFuture("-");
+        private static void section(CommandSender sender, String key, List<UUID> players, List<String> names, @Nullable String track) {
+            sender.sendMessage(Component.translatable("command.event.signups." + key,
+                    Argument.component("count", Component.text(players.size()))
+            ));
 
+            for (int i = 0; i < players.size(); i++) {
+                Component time = Component.empty();
+
+                if (track != null) {
+                    @Nullable TimeTrialResult best = IceStom.getInstance().getTimetrialDatabase().getBestAttempt(players.get(i), track);
+                    time = Component.text(" - ").append(best == null ? Component.text("(-)") : TextFormatter.getTime(best.getTime()));
+                }
+
+                sender.sendMessage(Component.translatable("command.event.signups.entry",
+                        Argument.component("position", Component.text(i + 1)),
+                        Argument.component("player", Component.text(names.get(i))),
+                        Argument.component("time", time)
+                ));
+            }
+        }
+
+        private static CompletableFuture<List<String>> names(List<UUID> players) {
             List<CompletableFuture<String>> names = players.stream()
                     .map(uuid -> UsernameCache.getUsername(uuid).thenApply(name -> name == null ? uuid.toString() : name))
                     .toList();
 
             return CompletableFuture.allOf(names.toArray(CompletableFuture[]::new))
-                    .thenApply(_ -> names.stream().map(CompletableFuture::join).collect(Collectors.joining(", ")));
+                    .thenApply(_ -> names.stream().map(CompletableFuture::join).toList());
         }
     }
 
@@ -666,6 +719,227 @@ public class EventCommand extends Command {
                         Argument.component("player", Component.text(playerName))
                 ));
             }, playerArgument);
+        }
+    }
+
+    private static @Nullable EventStage stage(CommandSender sender, CommandContext context) {
+        IceStomEvent<EventParticipant> event = getEvent(sender, context.get("event"));
+
+        return event == null ? null : getStage(sender, event, context.get("stage_name"));
+    }
+
+    private static Component stageName(CommandContext context) {
+        return Component.text(context.<String>get("stage_name"));
+    }
+
+    private static List<EventParticipant> participants(EventStage stage) {
+        return stage instanceof ParticipantStoreHolder holder ? List.copyOf(holder.getParticipants().getParticipants()) : List.of();
+    }
+
+    private static boolean hasStarted(EventStage stage) {
+        return switch (stage) {
+            case RaceStage race -> !race.isGridEditable();
+            case QualifyingStage qualifying -> qualifying.getState() != QualifyingStage.QualifyingState.WAITING;
+            default -> false;
+        };
+    }
+
+    public static class EventAddCommand extends Command {
+        public EventAddCommand() {
+            super("add");
+
+            setCondition(Permissions.require(Permissions.EVENT_ROSTER));
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventCommand::suggestActiveEvents);
+            var stageArgument = ArgumentType.String("stage_name").setSuggestionCallback(EventCommand::suggestLoadedStages);
+            var playerArgument = ArgumentType.Word("player");
+
+            addSyntax((sender, context) -> {
+                EventStage stage = stage(sender, context);
+                if (stage == null) return;
+
+                Player target = MinecraftServer.getConnectionManager().getOnlinePlayerByUsername(context.get(playerArgument));
+
+                if (target == null) {
+                    sender.sendMessage(Component.translatable("command.event.player_not_found",
+                            Argument.component("player", Component.text(context.get(playerArgument)))
+                    ));
+                    return;
+                }
+
+                boolean added = IceStom.getInstance().getEventManager().joinLate(stage, target);
+
+                sender.sendMessage(Component.translatable(added ? "command.event.add.added" : "command.event.add.failed",
+                        Argument.component("player", Component.text(target.getUsername())),
+                        Argument.component("stage", stageName(context))
+                ));
+            }, eventArgument, stageArgument, playerArgument);
+        }
+    }
+
+    public static class EventAddAllCommand extends Command {
+        public EventAddAllCommand() {
+            super("addall");
+
+            setCondition(Permissions.require(Permissions.EVENT_ROSTER));
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventCommand::suggestActiveEvents);
+            var stageArgument = ArgumentType.String("stage_name").setSuggestionCallback(EventCommand::suggestLoadedStages);
+
+            addSyntax((sender, context) -> {
+                EventStage stage = stage(sender, context);
+                if (stage == null) return;
+
+                EventManager events = IceStom.getInstance().getEventManager();
+
+                long added = MinecraftServer.getConnectionManager().getOnlinePlayers().stream()
+                        .filter(player -> events.joinLate(stage, player))
+                        .count();
+
+                sender.sendMessage(Component.translatable("command.event.add.added_all",
+                        Argument.component("count", Component.text(added)),
+                        Argument.component("stage", stageName(context))
+                ));
+            }, eventArgument, stageArgument);
+        }
+    }
+
+    public static class EventRemoveCommand extends Command {
+        public EventRemoveCommand() {
+            super("remove");
+
+            setCondition(Permissions.require(Permissions.EVENT_ROSTER));
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventCommand::suggestActiveEvents);
+            var stageArgument = ArgumentType.String("stage_name").setSuggestionCallback(EventCommand::suggestLoadedStages);
+            var playerArgument = ArgumentType.Word("player");
+
+            addSyntax((sender, context) -> {
+                EventStage stage = stage(sender, context);
+                if (stage == null) return;
+
+                String playerName = context.get(playerArgument);
+
+                @Nullable Player target = participants(stage).stream()
+                        .map(EventParticipant::getCurrentPlayer)
+                        .filter(player -> player.getUsername().equalsIgnoreCase(playerName))
+                        .findFirst().orElse(null);
+
+                boolean removed = target != null && IceStom.getInstance().getEventManager().remove(stage, target);
+
+                sender.sendMessage(Component.translatable(removed ? "command.event.remove.removed" : "command.event.remove.failed",
+                        Argument.component("player", Component.text(target != null ? target.getUsername() : playerName)),
+                        Argument.component("stage", stageName(context))
+                ));
+            }, eventArgument, stageArgument, playerArgument);
+        }
+    }
+
+    public static class EventRemoveOfflineCommand extends Command {
+        public EventRemoveOfflineCommand() {
+            super("removeoffline");
+
+            setCondition(Permissions.require(Permissions.EVENT_ROSTER));
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventCommand::suggestActiveEvents);
+            var stageArgument = ArgumentType.String("stage_name").setSuggestionCallback(EventCommand::suggestLoadedStages);
+
+            addSyntax((sender, context) -> {
+                EventStage stage = stage(sender, context);
+                if (stage == null) return;
+
+                if (hasStarted(stage)) {
+                    sender.sendMessage(Component.translatable("command.event.remove.already_started",
+                            Argument.component("stage", stageName(context))
+                    ));
+                    return;
+                }
+
+                EventManager events = IceStom.getInstance().getEventManager();
+
+                long removed = participants(stage).stream()
+                        .map(EventParticipant::getCurrentPlayer)
+                        .filter(player -> !player.isOnline())
+                        .filter(player -> events.remove(stage, player))
+                        .count();
+
+                sender.sendMessage(Component.translatable("command.event.remove.removed_offline",
+                        Argument.component("count", Component.text(removed)),
+                        Argument.component("stage", stageName(context))
+                ));
+            }, eventArgument, stageArgument);
+        }
+    }
+
+    public static class EventBroadcastCommand extends Command {
+        public EventBroadcastCommand() {
+            super("broadcast");
+
+            setCondition(Permissions.require(Permissions.EVENT_SIGNUPS));
+
+            var kindArgument = ArgumentType.Word("kind").from("clicktosign", "clicktoreserve");
+            var definitionArgument = ArgumentType.String("definition").setSuggestionCallback(EventCommand::suggestDefinitions);
+
+            addSyntax((sender, context) -> {
+                String definition = context.get(definitionArgument);
+                EventManager events = IceStom.getInstance().getEventManager();
+
+                if (!events.definitionExists(definition)) {
+                    sender.sendMessage(Component.translatable("command.event.no_definition",
+                            Argument.component("definition", Component.text(definition))
+                    ));
+                    return;
+                }
+
+                boolean reserve = context.get(kindArgument).equals("clicktoreserve");
+
+                Set<UUID> skip = events.readSignups(all -> {
+                    Signups sheet = all.getOrDefault(definition, new Signups());
+                    Set<UUID> already = new HashSet<>(sheet.getDrivers());
+                    if (reserve) already.addAll(sheet.getReserves());
+                    return already;
+                });
+
+                Component message = Component.translatable(reserve ? "event.broadcast.click_to_reserve" : "event.broadcast.click_to_sign",
+                                Argument.component("definition", Component.text(definition)))
+                        .clickEvent(ClickEvent.runCommand("/event " + (reserve ? "reserve" : "sign") + " \"" + definition + "\""));
+
+                for (Player player : MinecraftServer.getConnectionManager().getOnlinePlayers()) {
+                    if (skip.contains(player.getUuid())) continue;
+
+                    player.sendMessage(Component.empty());
+                    player.sendMessage(message);
+                    player.sendMessage(Component.empty());
+                }
+            }, kindArgument, definitionArgument);
+        }
+    }
+
+    public static class EventReadyCheckCommand extends Command {
+        public EventReadyCheckCommand() {
+            super("readycheck");
+
+            setCondition(Permissions.require(Permissions.EVENT_READYCHECK));
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventCommand::suggestActiveEvents);
+            var stageArgument = ArgumentType.String("stage_name").setSuggestionCallback(EventCommand::suggestLoadedStages);
+
+            addSyntax((sender, _) -> {
+                if (!(sender instanceof Player player) || !IceStom.getInstance().getEventManager().endReadyCheck(player)) {
+                    sender.sendMessage(Component.translatable("command.event.readycheck.none"));
+                }
+            }, ArgumentType.Literal("end"));
+
+            addSyntax((sender, context) -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.translatable("command.event.players_only"));
+                    return;
+                }
+
+                if (!(stage(sender, context) instanceof ParticipantStoreHolder holder)) return;
+
+                IceStom.getInstance().getEventManager().readyCheck(player, holder);
+            }, eventArgument, stageArgument);
         }
     }
 

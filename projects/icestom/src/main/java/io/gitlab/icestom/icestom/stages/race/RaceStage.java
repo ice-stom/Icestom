@@ -48,7 +48,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager.getHolder;
 
-public class RaceStage extends BoatedTrackInstance implements TrackEventStage, TowerHolder<RaceStage.RaceParticipant>, ParticipantStoreHolder, Stateful<RaceStage.RaceState>, Quittable {
+public class RaceStage extends BoatedTrackInstance implements TrackEventStage, TowerHolder<RaceStage.RaceParticipant>, ParticipantStoreHolder, Stateful<RaceStage.RaceState>, Quittable, LateJoinable {
 
     private static final String PIT_ENTER = "icestom.pit_enter";
     private static final String PIT_TRIGGER = "icestom.pit_trigger";
@@ -444,16 +444,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     public CompletableFuture<List<Result<EventParticipant>>> begin(List<Result<EventParticipant>> results) {
 
         for (Result<EventParticipant> result : results) {
-            EventParticipant participant = result.getParticipant();
-
-            participants.addParticipant(participant);
-
-            // TODO: UNFUCK, shouldn't really hardcode the name
-            RaceParticipant racer = racers.computeIfAbsent(participant.getUuid(), _ -> new RaceParticipant(participant.getCurrentPlayer().getName()));
-            racersLookup.put(racer, participant.getUuid());
-
-            startOrder.add(participant);
-            towerEntryCache.put(racer, tower.add(racer));
+            addRacer(result.getParticipant());
         }
 
         MinecraftServer.getInstanceManager()
@@ -462,6 +453,30 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         TrackEventStage.super.teleportAllParticipants(results);
 
         return future;
+    }
+
+    private void addRacer(EventParticipant participant) {
+        participants.addParticipant(participant);
+
+        // TODO: UNFUCK, shouldn't really hardcode the name
+        RaceParticipant racer = racers.computeIfAbsent(participant.getUuid(), _ -> new RaceParticipant(participant.getCurrentPlayer().getName()));
+        racersLookup.put(racer, participant.getUuid());
+
+        startOrder.add(participant);
+        towerEntryCache.put(racer, tower.add(racer));
+    }
+
+    /** Late drivers go to the back of the grid, and only until the countdown starts. */
+    @Override
+    public boolean joinLate(EventParticipant participant) {
+        if (raceState != RaceState.GRID) return false;
+
+        addRacer(participant);
+        bringIn(participant);
+
+        MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
+
+        return true;
     }
 
     @Override
@@ -624,6 +639,8 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         EventParticipant participant = participants.getParticipantFromActivePlayer(player);
 
         if (participant == null) return false;
+
+        if (!isOnGrid()) return disqualify(participant.getUuid());
 
         releaseFromGrid(player);
         ghosted.remove(participant.getUuid());

@@ -62,6 +62,8 @@ public class EventCommand extends Command {
         addSubcommand(new EventRemoveOfflineCommand());
         addSubcommand(new EventBroadcastCommand());
         addSubcommand(new EventReadyCheckCommand());
+        addSubcommand(new EventSpectateCommand());
+        addSubcommand(new EventCountdownCommand());
     }
 
     public static class EventRunCommand extends Command {
@@ -543,6 +545,17 @@ public class EventCommand extends Command {
                     Argument.component("player", Component.text(player.getUsername())),
                     Argument.component("definition", Component.text(definition))
             ));
+
+            if (outcome != Signups.Outcome.SIGNED && outcome != Signups.Outcome.RESERVED) return;
+
+            Component notice = Component.translatable(outcome == Signups.Outcome.SIGNED ? "event.broadcast.player_signed" : "event.broadcast.player_reserved",
+                    Argument.component("player", Component.text(player.getUsername())),
+                    Argument.component("definition", Component.text(definition))
+            );
+
+            for (Player online : MinecraftServer.getConnectionManager().getOnlinePlayers()) {
+                if (Permissions.has(online, Permissions.EVENT_SIGNUPS)) online.sendMessage(notice);
+            }
         }
     }
 
@@ -940,6 +953,61 @@ public class EventCommand extends Command {
 
                 IceStom.getInstance().getEventManager().readyCheck(player, holder);
             }, eventArgument, stageArgument);
+        }
+    }
+
+    public static class EventSpectateCommand extends Command {
+        public EventSpectateCommand() {
+            super("spectate");
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventCommand::suggestActiveEvents);
+
+            addSyntax((sender, context) -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(Component.translatable("command.event.players_only"));
+                    return;
+                }
+
+                IceStomEvent<EventParticipant> event = getEvent(sender, context.get(eventArgument));
+                if (event == null) return;
+
+                if (IceStom.getInstance().getEventManager().findParticipatingStage(player) != null) {
+                    sender.sendMessage(Component.translatable("command.event.spectate.racing"));
+                    return;
+                }
+
+                sender.sendMessage(Component.translatable(event.spectate(player) ? "command.event.spectate.spectating" : "command.event.spectate.nothing_running",
+                        Argument.component("event", Component.text(event.getStageName()))
+                ));
+            }, eventArgument);
+        }
+    }
+
+    public static class EventCountdownCommand extends Command {
+        public EventCountdownCommand() {
+            super("countdown");
+
+            setCondition(Permissions.require(Permissions.EVENT_COUNTDOWN));
+
+            var eventArgument = ArgumentType.String("event").setSuggestionCallback(EventCommand::suggestActiveEvents);
+            var secondsArgument = ArgumentType.Integer("seconds").min(1);
+            var labelArgument = ArgumentType.StringArray("label").setDefaultValue(new String[]{"Time left"});
+
+            addSyntax((sender, context) -> {
+                IceStomEvent<EventParticipant> event = getEvent(sender, context.get(eventArgument));
+                if (event == null) return;
+
+                event.getCountdown().start(context.get(secondsArgument), String.join(" ", context.get(labelArgument)));
+                sender.sendMessage(Component.translatable("command.event.countdown.started"));
+            }, eventArgument, ArgumentType.Literal("start"), secondsArgument, labelArgument);
+
+            addSyntax((sender, context) -> {
+                IceStomEvent<EventParticipant> event = getEvent(sender, context.get(eventArgument));
+                if (event == null) return;
+
+                event.getCountdown().stop();
+                sender.sendMessage(Component.translatable("command.event.countdown.stopped"));
+            }, eventArgument, ArgumentType.Literal("stop"));
         }
     }
 

@@ -13,6 +13,7 @@ import io.gitlab.icestom.icestom.event.ParticipantStore;
 import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
 import io.gitlab.icestom.icestom.ordering.ForwardOrdering;
 import io.gitlab.icestom.icestom.ordering.TowerHolder;
+import io.gitlab.icestom.icestom.stages.qualifying.event.QualifyingLapCompletedEvent;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLap;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLapResult;
@@ -25,6 +26,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
+import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
@@ -46,6 +48,7 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     private final TickCountdown sessionTimer = new TickCountdown();
 
     private QualifyingState state = QualifyingState.WAITING;
+    private @Nullable Long fastestLap;
 
     public record Rules(int durationTicks, int lapLimit, LapRanking ranking, ResetMode resetMode) {}
 
@@ -176,7 +179,16 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     protected void completeLap(UUID player, TimedLap lap, Runnable startNextLap) {
         @Nullable Qualifier qualifier = getQualifier(player);
 
-        if (qualifier != null) recordLap(qualifier, TimedLapResult.freeze(lap));
+        if (qualifier != null) {
+            TimedLapResultSource result = TimedLapResult.freeze(lap);
+            @Nullable Long previousFastest = fastestLap;
+
+            recordLap(qualifier, result);
+            if (fastestLap == null || result.getTime() < fastestLap) fastestLap = result.getTime();
+
+            MinecraftServer.getGlobalEventHandler().call(new QualifyingLapCompletedEvent(
+                    this, qualifier, result.getTime(), previousFastest, !keepsLapping(qualifier)));
+        }
 
         if (qualifier != null && keepsLapping(qualifier)) {
             super.completeLap(player, lap, startNextLap);
@@ -239,10 +251,23 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     }
 
     @Override
-    protected boolean isLockedInBoat(Player player) {
-        if (!participants.isPlayerActivelyParticipating(player)) return false;
+    protected boolean isLockedIn(Player player) {
+        if (!participants.isPlayerActivelyParticipating(player)) return true;
 
         return state == QualifyingState.COUNTDOWN || shouldTrackPlayer(player);
+    }
+
+    @Override
+    public void resetPlayer(Player player) {
+        if (participants.isPlayerActivelyParticipating(player)) {
+            super.resetPlayer(player);
+            return;
+        }
+
+        removeBoat(player);
+        player.getInventory().clear();
+        player.teleport(track.getSpawnLocation());
+        player.setGameMode(GameMode.SPECTATOR);
     }
 
     @Override

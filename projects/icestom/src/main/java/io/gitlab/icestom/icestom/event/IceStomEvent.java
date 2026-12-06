@@ -3,8 +3,11 @@ package io.gitlab.icestom.icestom.event;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
+import io.gitlab.icestom.icestom.instance.PlayerHolder;
 import io.gitlab.icestom.icestom.instance.SpawnInstance;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +20,8 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
     private final UUID id = UUID.randomUUID();
 
     private final List<EventStage> stages = new ArrayList<>();
+
+    private final EventCountdown countdown = new EventCountdown(this);
 
     protected final CompletableFuture<CompletableFuture<List<Result<EventParticipant>>>> futureResultsFuture = new CompletableFuture<>();
 
@@ -49,6 +54,7 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
 
     @Override
     public void cleanup() {
+        countdown.stop();
         futureResultsFuture.join().completeExceptionally(new EventCancelledException());
 
         stages.forEach(stage -> {
@@ -65,6 +71,52 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
 
     public List<EventStage> getLoadedStages() {
         return stages;
+    }
+
+    public EventCountdown getCountdown() {
+        return countdown;
+    }
+
+    public static boolean hasEnded(EventStage stage) {
+        return stage instanceof Stateful<?> stateful && stateful.isEnded();
+    }
+
+    public @Nullable EventStage getCurrentStage() {
+        for (EventStage stage : stages.reversed()) {
+            if (stage instanceof Instance instance && instance.isRegistered() && !hasEnded(stage)) return stage;
+        }
+
+        return null;
+    }
+
+    public CompletableFuture<List<Result<EventParticipant>>> beginStage(EventStage stage, List<Result<EventParticipant>> results) {
+        CompletableFuture<List<Result<EventParticipant>>> future = stage.begin(results);
+
+        for (EventStage previous : stages) {
+            if (previous == stage || !hasEnded(previous)) continue;
+
+            for (Player player : Set.copyOf(previous.getPlayers())) {
+                boolean entered = stage instanceof ParticipantStoreHolder holder && holder.getParticipants().isPlayerParticipating(player.getUuid());
+
+                if (!entered) moveTo(stage, previous, player);
+            }
+        }
+
+        return future;
+    }
+
+    public boolean spectate(Player player) {
+        @Nullable EventStage stage = getCurrentStage();
+
+        if (stage == null || player.getInstance() == stage) return false;
+
+        moveTo(stage, player.getInstance() instanceof PlayerHolder holder ? holder : null, player);
+        return true;
+    }
+
+    private static void moveTo(EventStage stage, @Nullable PlayerHolder from, Player player) {
+        if (from != null) from.drop(player);
+        stage.consume(player);
     }
 
     public static class EventCancelledException extends RuntimeException {

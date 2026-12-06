@@ -100,7 +100,7 @@ public class EventManager {
     public EventStage findParticipatingStage(Player player) {
         for (IceStomEvent<EventParticipant> activeEvent : events) {
             for (EventStage loadedStage : activeEvent.getLoadedStages()) {
-                if (hasEnded(loadedStage)) continue;
+                if (IceStomEvent.hasEnded(loadedStage)) continue;
 
                 if (loadedStage instanceof ParticipantStoreHolder holder) {
                     if (holder.getParticipants().isPlayerParticipating(player.getUuid())) {
@@ -128,10 +128,6 @@ public class EventManager {
         }
 
         return true;
-    }
-
-    private static boolean hasEnded(EventStage stage) {
-        return stage instanceof Stateful<?> stateful && stateful.getState().name().equals("END");
     }
 
     public boolean joinLate(EventStage stage, Player player) {

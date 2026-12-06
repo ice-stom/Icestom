@@ -14,6 +14,7 @@ public final class Permissions {
     public static final String EVENT_GHOST = "icestom.event.ghost";
     public static final String EVENT_DISQUALIFY = "icestom.event.disqualify";
     public static final String EVENT_ROSTER = "icestom.event.roster";
+    public static final String EVENT_COUNTDOWN = "icestom.event.countdown";
     public static final String EVENT_READYCHECK = "icestom.event.readycheck";
 
     private Permissions() {}

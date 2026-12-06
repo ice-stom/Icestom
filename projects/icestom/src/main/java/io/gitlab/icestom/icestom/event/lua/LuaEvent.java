@@ -116,7 +116,7 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
 
         addStage(stage);
 
-        return new LuaStage(stage);
+        return new LuaStage(this, stage);
     }
 
     @LuaMethod("run_heats")
@@ -146,7 +146,7 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
             EventStage stage = EventStage.makeStage(Key.key(key), heatOptions).join();
             addStage(stage);
 
-            List<Result<EventParticipant>> finished = stage.begin(entrants).join();
+            List<Result<EventParticipant>> finished = beginStage(stage, entrants).join();
             heatResults.put(heat, finished);
 
             promoted = List.copyOf(finished.subList(0, Math.min(plan.promote(), finished.size())));

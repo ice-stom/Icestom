@@ -12,7 +12,10 @@ import io.gitlab.icestom.icestom.stages.race.RaceTimingTower;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
 import io.gitlab.icestom.icestom.stages.race.event.RaceCompletedEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceLapTimerEvent;
+import io.gitlab.icestom.icestom.stages.qualifying.event.QualifyingLapCompletedEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceLeaderboardUpdateEvent;
+import io.gitlab.icestom.icestom.stages.race.event.RacePitEvent;
+import io.gitlab.icestom.icestom.stages.race.event.RaceResetEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceTimedLapCompletedEvent;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
 import io.gitlab.icestom.icestom.timetrial.event.*;
@@ -73,6 +76,13 @@ public class VanillaInterface implements InterfaceProvider {
             Sound.Source.MASTER,
             1f,
             2f
+    );
+
+    private static final Sound HEAT_RESET = Sound.sound(
+            Key.key("block.note_block.didgeridoo"),
+            Sound.Source.MASTER,
+            1f,
+            1f
     );
 
     private static final Sound COUNTDOWN = Sound.sound(
@@ -326,14 +336,6 @@ public class VanillaInterface implements InterfaceProvider {
 
         private static final Sidebar.NumberFormat NO_NUMBERS = Sidebar.NumberFormat.blank();
 
-        private static final ScoreboardObjectivePacket CREATE_OBJECTIVE = new ScoreboardObjectivePacket(
-                OBJECTIVE,
-                (byte) 0, // create
-                Component.text("Tower"),
-                ScoreboardObjectivePacket.Type.INTEGER,
-                NO_NUMBERS
-        );
-
         private static final DisplayScoreboardPacket SHOW_SIDEBAR = new DisplayScoreboardPacket(
                 (byte) 1, // sidebar
                 OBJECTIVE
@@ -366,6 +368,10 @@ public class VanillaInterface implements InterfaceProvider {
         }
 
         protected abstract Component render(Key column, Object value);
+
+        protected Component title() {
+            return Component.text("Tower");
+        }
 
         protected @Nullable R getFocus(Player viewer) {
             return null;
@@ -477,7 +483,13 @@ public class VanillaInterface implements InterfaceProvider {
 
         @Override
         public void startWatching(Player player) {
-            player.sendPacket(CREATE_OBJECTIVE);
+            player.sendPacket(new ScoreboardObjectivePacket(
+                    OBJECTIVE,
+                    (byte) 0,
+                    title(),
+                    ScoreboardObjectivePacket.Type.INTEGER,
+                    NO_NUMBERS
+            ));
             player.sendPacket(SHOW_SIDEBAR);
 
             super.startWatching(player);
@@ -509,17 +521,49 @@ public class VanillaInterface implements InterfaceProvider {
 
         @Override
         protected Object[] getRow(Tower<RaceStage.RaceParticipant> tower, ForwardOrdering<RaceStage.RaceParticipant>.Entry entry, RaceStage.@Nullable RaceParticipant focus) {
-            Object[] row = super.getRow(tower, entry, focus);
-
-            if (focus == null) return row;
+            Object[] row = super.getRow(tower, entry, focus).clone();
+            int delta = columnIndex(tower, RaceTimingTower.DELTA);
 
             RaceStage.RaceParticipant racer = entry.getItem();
-            @Nullable Long gap = racer == focus ? null : racer.getGapTo(focus);
+            @Nullable Status status = status(racer);
 
-            row = row.clone();
-            row[columnIndex(tower, RaceTimingTower.DELTA)] = gap == null ? null : new Relative(gap, racer.betterThan(focus));
+            if (status != null) {
+                row[delta] = status;
+            } else if (focus != null) {
+                @Nullable Long gap = racer == focus ? null : racer.getGapTo(focus);
+                row[delta] = gap == null ? null : new Relative(gap, racer.betterThan(focus));
+            } else if (entry.getIndex() == 0 && racer.getCompletedLapCount() > 0) {
+                row[delta] = new LapCount(racer.getCurrentLapNumber());
+            }
 
             return row;
+        }
+
+        private static @Nullable Status status(RaceStage.RaceParticipant racer) {
+            if (racer.isDisqualified() && !racer.isFinished()) return Status.DNF;
+            if (!racer.isOnline()) return Status.OFFLINE;
+            if (racer.isInPit() && !racer.isDone()) return Status.IN_PIT;
+
+            return null;
+        }
+
+        private enum Status {
+            IN_PIT(" In Pit "),
+            OFFLINE(" Offline"),
+            DNF("  DNF   ");
+
+            private final String text;
+
+            Status(String text) {
+                this.text = text;
+            }
+        }
+
+        private record LapCount(int lap) {}
+
+        @Override
+        protected Component title() {
+            return Component.text(getHolder().getStageName(), NamedTextColor.YELLOW, TextDecoration.BOLD);
         }
 
         @Override
@@ -528,12 +572,22 @@ public class VanillaInterface implements InterfaceProvider {
                 case "icestom:position" -> Component.text(String.format("%2s.", value), NamedTextColor.YELLOW);
                 case "icestom:delta" -> switch (value) {
                     case null -> Component.text("   -   ", NamedTextColor.YELLOW);
+                    case Status status -> Component.text(status.text, NamedTextColor.GRAY);
+                    case LapCount(int lap) -> Component.text("Lap: ").append(Component.text(String.format("%02d", lap), NamedTextColor.YELLOW));
                     case Relative relative when relative.value() instanceof Long gap -> Component.text(gap < 0 ? "-" : "+")
                             .append(TextFormatter.getTime(Math.abs(gap)))
                             .color(relative.color());
                     default -> TextFormatter.getDelta((Long) value);
                 };
                 case "icestom:name" -> (Component) value;
+                case "icestom:pits" -> {
+                    int pits = (Integer) value;
+                    int required = getHolder().getTotalPits();
+
+                    NamedTextColor color = pits >= required ? NamedTextColor.GREEN : pits > 0 ? NamedTextColor.GOLD : NamedTextColor.RED;
+
+                    yield Component.text("Pits: ", NamedTextColor.GRAY).append(Component.text(pits, color));
+                }
                 default -> Component.text(value.toString());
             };
         }
@@ -542,6 +596,11 @@ public class VanillaInterface implements InterfaceProvider {
     public static class QualifyingTowerInterface extends TowerInterface<QualifyingStage.Qualifier, QualifyingStage> {
         public QualifyingTowerInterface(QualifyingStage holder) {
             super(holder);
+        }
+
+        @Override
+        protected Component title() {
+            return Component.text(getHolder().getStageName(), NamedTextColor.YELLOW, TextDecoration.BOLD);
         }
 
         @Override
@@ -587,6 +646,25 @@ public class VanillaInterface implements InterfaceProvider {
             towerInterface = new QualifyingTowerInterface(holder);
 
             eventNode().addListener(InstanceTickEvent.class, this::instanceTickEvent);
+            eventNode().addListener(QualifyingLapCompletedEvent.class, this::qualifyingLapCompletedEvent);
+        }
+
+        protected void qualifyingLapCompletedEvent(QualifyingLapCompletedEvent event) {
+            Component player = event.qualifier().getName();
+            Component time = TextFormatter.getTime(event.time());
+            Component delta = event.previousFastest() == null ? Component.empty()
+                    : Component.text(" ").append(TextFormatter.getDelta(event.time() - event.previousFastest()));
+
+            Component message = event.isFastestLap()
+                    ? Component.translatable("message.qualifying.fastest_lap",
+                            Argument.component("player", player), Argument.component("time", time), Argument.component("delta", delta))
+                    : Component.translatable("message.qualifying.lap",
+                            Argument.component("player", player), Argument.component("time", time), Argument.component("delta", delta));
+
+            for (Player watching : getWatching()) {
+                watching.sendMessage(message);
+                if (event.finished()) watching.sendMessage(Component.translatable("message.qualifying.finished", Argument.component("player", player)));
+            }
         }
 
         protected void instanceTickEvent(InstanceTickEvent event) {
@@ -700,6 +778,26 @@ public class VanillaInterface implements InterfaceProvider {
             eventNode().addListener(RaceLapTimerEvent.class, this::raceLapTimerEvent);
             eventNode().addListener(RaceTimedLapCompletedEvent.class, this::raceTimedLapCompletedEvent);
             eventNode().addListener(RaceCompletedEvent.class, this::raceCompletedEvent);
+            eventNode().addListener(RacePitEvent.class, this::racePitEvent);
+            eventNode().addListener(RaceResetEvent.class, this::raceResetEvent);
+        }
+
+        protected void racePitEvent(RacePitEvent event) {
+            broadcast(Component.translatable("message.race.pit",
+                    Argument.component("player", event.getParticipant().getName()),
+                    Argument.component("pit", Component.text(event.getRacer().getCompletedPitCount()))
+            ));
+        }
+
+        protected void raceResetEvent(RaceResetEvent event) {
+            for (Player player : getWatching()) {
+                player.showTitle(Title.title(Component.translatable("message.race.reset_title"), Component.empty(), 2, 40, 2));
+                player.playSound(HEAT_RESET, Sound.Emitter.self());
+            }
+        }
+
+        private void broadcast(Component message) {
+            for (Player player : getWatching()) player.sendMessage(message);
         }
 
         protected void raceCompletedEvent(RaceCompletedEvent event) {
@@ -724,9 +822,22 @@ public class VanillaInterface implements InterfaceProvider {
             ));
 
             player.playSound(CHALLENGE_COMPLETE, Sound.Emitter.self());
+
+            broadcast(Component.translatable("message.race.player_finished",
+                    Argument.component("player", event.getParticipant().getName()),
+                    Argument.component("position", Component.text(event.getInstance().getTower().indexOf(racer.getTowerEntry()) + 1)),
+                    Argument.component("time", TextFormatter.getTime(time))
+            ));
         }
 
         protected void raceTimedLapCompletedEvent(RaceTimedLapCompletedEvent event) {
+            if (event.isFastestLap()) {
+                broadcast(Component.translatable("message.race.fastest_lap",
+                        Argument.component("player", event.getParticipant().getName()),
+                        Argument.component("time", TextFormatter.getTime(event.getResult().getTime()))
+                ));
+            }
+
             final Player player = event.getPlayer();
             final Track track = event.getInstance().getTrack();
             final TimedLapResultSource result = event.getResult();

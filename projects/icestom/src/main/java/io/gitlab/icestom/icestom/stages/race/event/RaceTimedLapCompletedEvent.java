@@ -13,11 +13,17 @@ public class RaceTimedLapCompletedEvent implements RaceEvent, TimedLapResultSour
     private final EventParticipant eventParticipant;
     private final TimedLap lap;
     private final RaceStage instance;
+    private final boolean fastestLap;
 
-    public RaceTimedLapCompletedEvent(EventParticipant eventParticipant, TimedLap timedLap, RaceStage instance) {
+    public RaceTimedLapCompletedEvent(EventParticipant eventParticipant, TimedLap timedLap, RaceStage instance, boolean fastestLap) {
         this.eventParticipant = eventParticipant;
         this.lap = timedLap;
         this.instance = instance;
+        this.fastestLap = fastestLap;
+    }
+
+    public boolean isFastestLap() {
+        return fastestLap;
     }
 
     @Override

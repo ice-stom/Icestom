@@ -14,6 +14,8 @@ import io.gitlab.icestom.icestom.ordering.TowerHolder;
 import io.gitlab.icestom.icestom.stages.race.event.RaceCompletedEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceLapTimerEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceLeaderboardUpdateEvent;
+import io.gitlab.icestom.icestom.stages.race.event.RacePitEvent;
+import io.gitlab.icestom.icestom.stages.race.event.RaceResetEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceTimedLapCompletedEvent;
 import io.gitlab.icestom.icestom.timetrial.Split;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLap;
@@ -78,6 +80,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     private final TickCountdown chequeredFlag = new TickCountdown();
 
     private RaceState raceState = RaceState.GRID;
+    private @Nullable TimedLapResultSource fastestLap;
     private long raceStartedAt;
 
     private final Map<UUID, Long> disconnectedAt = new HashMap<>();
@@ -136,7 +139,11 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
                 case PIT_ENTER -> racer.inPit = true;
                 case PIT_EXIT -> racer.inPit = false;
                 case PIT_TRIGGER -> {
-                    if (racer.pit()) MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
+                    if (!racer.pit()) return;
+
+                    tower.update(racer.getTowerEntry());
+                    MinecraftServer.getGlobalEventHandler().call(new RacePitEvent(participant, this));
+                    MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
                 }
                 default -> {}
             }
@@ -148,6 +155,8 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             if (!participants.isPlayerActivelyParticipating(player)) return;
 
             disconnectedAt.put(player.getUuid(), getWorldAge());
+
+            scheduleNextTick(_ -> MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this)));
         });
 
         interfaceHolder = getHolder(RaceStage.class, this);
@@ -328,7 +337,12 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     private void lapCompleted(EventParticipant participant, RaceParticipant racer, TimedLap lap) {
-        MinecraftServer.getGlobalEventHandler().call(new RaceTimedLapCompletedEvent(participant, lap, this));
+        TimedLapResultSource result = racer.getCompletedLaps().getLast();
+        boolean fastest = fastestLap == null || result.getTime() < fastestLap.getTime();
+
+        if (fastest) fastestLap = result;
+
+        MinecraftServer.getGlobalEventHandler().call(new RaceTimedLapCompletedEvent(participant, lap, this, fastest));
 
         if (!racer.isFinished()) return;
 
@@ -803,10 +817,13 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         ghosted.clear();
         deltaGhosted = Map.of();
         disconnectedAt.clear();
+        fastestLap = null;
         resetPlayerTicks();
 
         regrid();
         refreshGhosts();
+
+        MinecraftServer.getGlobalEventHandler().call(new RaceResetEvent(this));
     }
 
     public boolean disqualify(UUID participantId) {
@@ -887,6 +904,10 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         public ForwardOrdering<RaceParticipant>.Entry getTowerEntry() {
             return towerEntryCache.get(this);
         };
+
+        public boolean isOnline() {
+            return participants.getParticipantFromId(getParticipantId(this)).getCurrentPlayer().isOnline();
+        }
 
         public Component getDisplayName() {
             return isGhosted(getParticipantId(this))

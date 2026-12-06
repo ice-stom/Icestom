@@ -7,5 +7,9 @@ public interface Stateful<E extends Enum<E>> {
 
     List<StateChange<E>> getStageChanges();
 
+    default boolean isEnded() {
+        return getState().name().equals("END");
+    }
+
     record StateChange<E>(String name, E before, E after, Runnable run) {}
 }

@@ -133,7 +133,8 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
     @Override
     public List<StateChange<PodiumState>> getStageChanges() {
         return List.of(
-                new StateChange<>("End", PodiumState.PODIUM, PodiumState.END, this::end)
+                new StateChange<>("End", PodiumState.PODIUM, PodiumState.END, this::end),
+                new StateChange<>("End", PodiumState.CELEBRATION, PodiumState.END, this::end)
         );
     }
 
@@ -152,6 +153,8 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
 
         AtomicInteger pos = new AtomicInteger(podium.size() - 1);
         MinecraftServer.getSchedulerManager().submitTask(() -> {
+            if (state != PodiumState.PODIUM) return TaskSchedule.stop();
+
             if (!participantIterator.hasNext()) {
                 state = PodiumState.CELEBRATION;
                 return TaskSchedule.stop();
@@ -192,7 +195,7 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
     }
 
     private void end() {
-        if (state != PodiumState.PODIUM) return;
+        if (state != PodiumState.PODIUM && state != PodiumState.CELEBRATION) return;
         state = PodiumState.END;
 
         List<Result<EventParticipant>> results = new ArrayList<>();

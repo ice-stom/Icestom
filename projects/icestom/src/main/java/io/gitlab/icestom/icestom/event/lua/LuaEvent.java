@@ -69,12 +69,7 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
 
         lua.load("@" + filename, bytecode);
 
-        lua.newTable();
-        lua.pushString("track");
-        lua.pushString("67circuit");
-        lua.setTable(-3);
-
-        lua.call(1, 2);
+        lua.call(0, 2);
 
         int manifestIndex = lua.absIndex(-2);
         int eventIndex = lua.absIndex(-1);

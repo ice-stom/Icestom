@@ -716,6 +716,13 @@ public class VanillaInterface implements InterfaceProvider {
                     Argument.component("time", TextFormatter.getTime(time))
             ));
 
+            player.showTitle(Title.title(
+                    Component.translatable("message.race.finish_title",
+                            Argument.component("position", Component.text(event.getInstance().getTower().indexOf(racer.getTowerEntry()) + 1))),
+                    Component.empty(),
+                    2, 40, 2
+            ));
+
             player.playSound(CHALLENGE_COMPLETE, Sound.Emitter.self());
         }
 

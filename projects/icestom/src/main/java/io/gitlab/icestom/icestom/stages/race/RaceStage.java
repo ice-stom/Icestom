@@ -11,8 +11,10 @@ import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
 import io.gitlab.icestom.icestom.instance.BoatedTrackInstance;
 import io.gitlab.icestom.icestom.ordering.ForwardOrdering;
 import io.gitlab.icestom.icestom.ordering.TowerHolder;
+import io.gitlab.icestom.icestom.stages.race.event.RaceCompletedEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceLapTimerEvent;
 import io.gitlab.icestom.icestom.stages.race.event.RaceLeaderboardUpdateEvent;
+import io.gitlab.icestom.icestom.stages.race.event.RaceTimedLapCompletedEvent;
 import io.gitlab.icestom.icestom.timetrial.Split;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLap;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLapResult;
@@ -253,7 +255,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
                 bucket.remove(player);
 
-                racer.nextCheckpoint(new Split(
+                @Nullable TimedLap completed = racer.nextCheckpoint(new Split(
                         location.tick() * 50,
                         tick_delta,
                         checkpoint
@@ -262,8 +264,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
                 tower.update(racer.getTowerEntry());
                 crossed = true;
 
-//                MinecraftServer.getGlobalEventHandler()
-//                        .call(new TimeTrialCheckpointAdvancedEvent(this, lap, Objects.requireNonNull(getPlayerByUuid(player))));
+                if (completed != null) lapCompleted(getParticipants().getParticipantFromPlayer(player), racer, completed);
 
                 int next_checkpoint = track.wrapCheckpointIndex(checkpoint + 1);
 
@@ -287,87 +288,18 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         MinecraftServer.getGlobalEventHandler()
                 .call(new RaceLeaderboardUpdateEvent(this));
     }
-//
-//    @Override
-//    protected void handleMovements(Map<Player, PlayerMovement> movements, Map<Player, Set<String>> inside_regions, Map<Player, Map<String, Long>> crossed_triggers) {
-//        Map<Integer, Map<Player, PlayerMovement>> grouped = new HashMap<>();
-//
-//        for (Map.Entry<Player, PlayerMovement> entry : movements.entrySet()) {
-//            Player player = entry.getKey();
-//            PlayerMovement movement = entry.update();
-//
-//            Set<String> playerRegions = inside_regions.get(player);
-//            Map<String, Long> playerTriggers = crossed_triggers.get(player);
-//
-//            @Nullable EventParticipant participation = participants.getParticipantFromActivePlayer(player);
-//
-//            if (participation != null) {
-//                RaceParticipant raceParticipant = racers.get(participation.getUuid());
-//
-//                if (raceParticipant == null || raceParticipant.isFinished()) continue;
-//
-//                grouped.computeIfAbsent(raceParticipant.getNextExpected(), _ -> new HashMap<>())
-//                        .put(player, movement);
-//
-//                TimedLap timedLap = raceParticipant.getCurrentLap();
-//
-//                TrackInstance.tickResetRegions(this, player, playerRegions, playerTriggers, timedLap);
-//            }
-//        }
-//
-//        AtomicBoolean updated = new AtomicBoolean(false);
-//
-//        for (Map.Entry<Integer, Map<Player, PlayerMovement>> integerMapEntry : grouped.entrySet()) {
-//            int checkpoint_index = integerMapEntry.getKey();
-//
-//            for (CrossCollider checkpoint : track.getCheckpoints(checkpoint_index)) {
-//                Map<Player, Long> crosses = checkpoint.detectCrosses(integerMapEntry.update());
-//
-//                crosses.forEach((player, tick_delta) -> {
-//                    @Nullable EventParticipant participation = participants.getParticipantFromActivePlayer(player);
-//
-//                    if (participation != null) {
-//                        RaceParticipant raceParticipant = racers.get(participation.getUuid());
-//
-//                        if (raceParticipant == null || raceParticipant.isFinished()) return;
-//
-//                        Split split = new Split(
-//                                getWorldAge() * 50,
-//                                tick_delta,
-//                                checkpoint_index
-//                        );
-//
-//                        TimedLap last = raceParticipant.getCurrentLap();
-//
-//                        @Nullable TimedLap finished = raceParticipant.nextCheckpoint(split);
-//
-//                        MinecraftServer.getGlobalEventHandler()
-//                                .call(new TimedLapCheckpointAdvancedEvent(last, player));
-//
-//                        if (finished != null) {
-//                            MinecraftServer.getGlobalEventHandler()
-//                                    .call(new RaceTimedLapCompletedEvent(participation, finished, this));
-//
-//                            if (raceParticipant.isFinished()) {
-//                                MinecraftServer.getGlobalEventHandler()
-//                                        .call(new RaceCompletedEvent(participation, this));
-//
-//                                if (raceState == RaceState.RACE) finishRace();
-//                            }
-//                        }
-//
-//                        raceLeaderboard.update(raceParticipant, split);
-//                        updated.set(true);
-//                    }
-//                });
-//            }
-//        }
-//
-//        if (updated.get()) {
-//            MinecraftServer.getGlobalEventHandler()
-//                    .call(new RaceLeaderboardUpdateEvent(this));
-//        }
-//    }
+
+    private void lapCompleted(EventParticipant participant, RaceParticipant racer, TimedLap lap) {
+        MinecraftServer.getGlobalEventHandler().call(new RaceTimedLapCompletedEvent(participant, lap, this));
+
+        if (!racer.isFinished()) return;
+
+        finishRace();
+
+        MinecraftServer.getGlobalEventHandler().call(new RaceCompletedEvent(participant, this));
+
+        if (participants.getParticipants().stream().allMatch(p -> getRacer(p.getUuid()).isFinished())) endRace();
+    }
 
     @Override
     public void tick(long time) {
@@ -429,10 +361,12 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
             Result<EventParticipant> result = new Result<>(participant);
 
-            // TODO: figure out how i'm gonna put tables n shit in here for splits / lap times
+            List<Long> lapTimes = racer.getCompletedLaps().stream().map(TimedLapResultSource::getTime).toList();
 
-            result.set(Key.key(IceStom.NAMESPACE, "completed_laps"), racer.getCompletedLaps());
+            result.set(Key.key(IceStom.NAMESPACE, "completed_laps"), racer.getCompletedLapCount());
             result.set(Key.key(IceStom.NAMESPACE, "completed_pits"), racer.getCompletedPitCount());
+            result.set(Key.key(IceStom.NAMESPACE, "lap_times"), lapTimes);
+            if (racer.isFinished()) result.set(Key.key(IceStom.NAMESPACE, "finish_time"), lapTimes.stream().mapToLong(Long::longValue).sum());
 
             results.add(result);
         }

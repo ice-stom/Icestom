@@ -155,6 +155,14 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
         return ticks.getOrDefault(player, 0);
     }
 
+    protected void advancePlayerTick(UUID player, int by) {
+        ticks.merge(player, by, Integer::sum);
+    }
+
+    protected void resetPlayerTicks() {
+        ticks.clear();
+    }
+
     @Override
     public void tick(long time) {
         super.tick(time);

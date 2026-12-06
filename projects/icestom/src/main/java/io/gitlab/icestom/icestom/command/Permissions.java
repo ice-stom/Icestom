@@ -12,6 +12,7 @@ public final class Permissions {
     public static final String EVENT_GRID = "icestom.event.grid";
     public static final String EVENT_SIGNUPS = "icestom.event.signups";
     public static final String EVENT_GHOST = "icestom.event.ghost";
+    public static final String EVENT_DISQUALIFY = "icestom.event.disqualify";
 
     private Permissions() {}
 

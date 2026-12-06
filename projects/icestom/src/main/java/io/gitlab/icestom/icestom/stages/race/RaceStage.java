@@ -23,6 +23,7 @@ import io.gitlab.icestom.icestom.track.PlayerMovement;
 import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.TrackEventStage;
 import io.gitlab.icestom.icestom.track.colliders.CrossCollider;
+import io.gitlab.icestom.icestom.track.event.TrackTriggerPassEvent;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import io.gitlab.icestom.icestom.ui.TickCountdown;
 import io.gitlab.icestom.icestom.ui.event.GenericErrorMessageEvent;
@@ -37,6 +38,7 @@ import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerStartSneakingEvent;
+import net.minestom.server.event.player.PlayerDisconnectEvent;
 import net.minestom.server.event.player.PlayerUseItemEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -47,6 +49,11 @@ import java.util.concurrent.CompletableFuture;
 import static io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager.getHolder;
 
 public class RaceStage extends BoatedTrackInstance implements TrackEventStage, TowerHolder<RaceStage.RaceParticipant>, ParticipantStoreHolder, Stateful<RaceStage.RaceState>, Quittable {
+
+    private static final String PIT_ENTER = "icestom.pit_enter";
+    private static final String PIT_TRIGGER = "icestom.pit_trigger";
+    private static final String PIT_EXIT = "icestom.pit_exit";
+    private static final String PIT_RESET = "icestom.reset_pit";
 
     private final InterfaceManager.InterfaceHolder interfaceHolder;
 
@@ -71,6 +78,9 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     private final TickCountdown chequeredFlag = new TickCountdown();
 
     private RaceState raceState = RaceState.GRID;
+    private long raceStartedAt;
+
+    private final Map<UUID, Long> disconnectedAt = new HashMap<>();
 
     private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
 
@@ -110,6 +120,34 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
                     removeBoat(player);
                 }
             }
+        });
+
+        subscribeTriggerId(PIT_ENTER);
+        subscribeTriggerId(PIT_TRIGGER);
+        subscribeTriggerId(PIT_EXIT);
+
+        eventNode().addListener(TrackTriggerPassEvent.class, event -> {
+            @Nullable EventParticipant participant = participants.getParticipantFromActivePlayer(event.getPlayer());
+            if (participant == null) return;
+
+            RaceParticipant racer = getRacer(participant.getUuid());
+
+            switch (event.getTag()) {
+                case PIT_ENTER -> racer.inPit = true;
+                case PIT_EXIT -> racer.inPit = false;
+                case PIT_TRIGGER -> {
+                    if (racer.pit()) MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
+                }
+                default -> {}
+            }
+        });
+
+        eventNode().addListener(PlayerDisconnectEvent.class, event -> {
+            Player player = event.getPlayer();
+
+            if (!participants.isPlayerActivelyParticipating(player)) return;
+
+            disconnectedAt.put(player.getUuid(), getWorldAge());
         });
 
         interfaceHolder = getHolder(RaceStage.class, this);
@@ -298,7 +336,14 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
         MinecraftServer.getGlobalEventHandler().call(new RaceCompletedEvent(participant, this));
 
-        if (participants.getParticipants().stream().allMatch(p -> getRacer(p.getUuid()).isFinished())) endRace();
+        endIfAllDone();
+    }
+
+    private void endIfAllDone() {
+        if (!participants.getParticipants().stream().allMatch(p -> getRacer(p.getUuid()).isDone())) return;
+
+        finishRace();
+        endRace();
     }
 
     @Override
@@ -308,7 +353,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         for (EventParticipant participant : participants.getParticipants()) {
             RaceParticipant raceParticipant = racers.get(participant.getUuid());
 
-            if (!raceParticipant.isFinished()) {
+            if (!raceParticipant.isDone() && participant.getCurrentPlayer().isOnline()) {
                 MinecraftServer.getGlobalEventHandler()
                         .call(new RaceLapTimerEvent(participant, raceParticipant.getCurrentLap(), this));
             }
@@ -329,6 +374,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     private void startRace() {
         if (raceState != RaceState.COUNTDOWN) return;
         raceState = RaceState.RACE;
+        raceStartedAt = getWorldAge();
 
         participants.getActivelyParticipatingPlayers().forEach(RaceStage::releaseFromGrid);
     }
@@ -350,11 +396,15 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         if (raceState != RaceState.CHEQUERED_FLAG) return;
         raceState = RaceState.END;
 
+        List<RaceParticipant> order = new ArrayList<>();
+        for (ForwardOrdering<RaceParticipant>.Entry entry : tower) order.add(entry.getItem());
+
+        order.sort(Comparator.comparing(RaceParticipant::isDisqualified)
+                .thenComparingInt(racer -> -Math.min(racer.getCompletedPitCount(), totalPits)));
+
         List<Result<EventParticipant>> results = new ArrayList<>();
 
-        for (ForwardOrdering<RaceParticipant>.Entry entry : tower) {
-            RaceParticipant racer = entry.getItem();
-
+        for (RaceParticipant racer : order) {
             EventParticipant participant = participants.getParticipantFromId(getParticipantId(
                     racer
             ));
@@ -366,6 +416,8 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             result.set(Key.key(IceStom.NAMESPACE, "completed_laps"), racer.getCompletedLapCount());
             result.set(Key.key(IceStom.NAMESPACE, "completed_pits"), racer.getCompletedPitCount());
             result.set(Key.key(IceStom.NAMESPACE, "lap_times"), lapTimes);
+            result.set(Key.key(IceStom.NAMESPACE, "finished"), racer.isFinished());
+            result.set(Key.key(IceStom.NAMESPACE, "disqualified"), racer.isDisqualified());
             if (racer.isFinished()) result.set(Key.key(IceStom.NAMESPACE, "finish_time"), lapTimes.stream().mapToLong(Long::longValue).sum());
 
             results.add(result);
@@ -494,7 +546,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         }
 
         for (Player player : participants.getActivelyParticipatingPlayers()) {
-            if (player.getInstance() == this) gridPlayer(player);
+            if (player.getInstance() == this) resetPlayer(player);
         }
 
         MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
@@ -608,7 +660,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     @Override
     public Pos spawnLocation(Player player) {
-        if (raceState == RaceState.GRID) {
+        if (isOnGrid()) {
             EventParticipant participant = participants.getParticipantFromActivePlayer(player);
             Pos grid_location = getGridLocation(participant);
 
@@ -628,12 +680,14 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         if (participant == null) return false;
 
         RaceParticipant racer = getRacer(participant.getUuid());
-        if (racer.isFinished()) return false;
+        if (racer.isDone()) return false;
 
         int checkpoint = racer.getCurrentLap().getLastReachedCheckpoint();
 
         // the grid is behind the start line, so anyone who has not crossed it goes back to their slot
-        @Nullable Pos location = checkpoint == -1 ? getGridLocation(participant) : getCheckpointReset(checkpoint);
+        @Nullable Pos location = racer.isInPit() && track.getLocations().containsKey(PIT_RESET) ? track.getLocations().get(PIT_RESET)
+                : checkpoint == -1 ? getGridLocation(participant)
+                : getCheckpointReset(checkpoint);
 
         createBoat(player, location != null ? location : track.getSpawnLocation());
         return true;
@@ -645,13 +699,22 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
         player.getInventory().clear();
 
-        if (raceState == RaceState.GRID && participant != null) {
+        if (isOnGrid() && participant != null) {
+            disconnectedAt.remove(player.getUuid());
+
+            player.setGameMode(GameMode.ADVENTURE);
             player.getInventory().setItemStack(0, RESET_ITEM);
 
             if (!gridPlayer(player)) {
                 MinecraftServer.getGlobalEventHandler()
                         .call(new GenericErrorMessageEvent(player, Component.translatable("message.race.error.failed_to_grid")));
             }
+        } else if (participant != null && !getRacer(participant.getUuid()).isDone()) {
+            catchUpClock(player);
+
+            player.setGameMode(GameMode.ADVENTURE);
+            player.getInventory().setItemStack(0, RESET_ITEM);
+            resetToLastCheckpoint(player);
         } else {
             removeBoat(player);
             player.teleport(track.getSpawnLocation());
@@ -693,8 +756,64 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     public List<StateChange<RaceState>> getStageChanges() {
         return List.of(
                 new StateChange<>("StartCountdown", RaceState.GRID, RaceState.COUNTDOWN, this::startCountdown),
-                new StateChange<>("FinishRace", RaceState.RACE, RaceState.CHEQUERED_FLAG, this::finishRace)
+                new StateChange<>("FinishRace", RaceState.RACE, RaceState.CHEQUERED_FLAG, this::finishRace),
+                new StateChange<>("Reset", RaceState.COUNTDOWN, RaceState.GRID, this::resetRace),
+                new StateChange<>("Reset", RaceState.RACE, RaceState.GRID, this::resetRace),
+                new StateChange<>("Reset", RaceState.CHEQUERED_FLAG, RaceState.GRID, this::resetRace)
         );
+    }
+
+    private boolean isOnGrid() {
+        return raceState == RaceState.GRID || raceState == RaceState.COUNTDOWN;
+    }
+
+    private void catchUpClock(Player player) {
+        @Nullable Long leftAt = disconnectedAt.remove(player.getUuid());
+
+        if (leftAt == null) return;
+
+        advancePlayerTick(player.getUuid(), (int) (getWorldAge() - Math.max(leftAt, raceStartedAt)));
+    }
+
+    private void resetRace() {
+        if (raceState == RaceState.GRID || raceState == RaceState.END) return;
+        raceState = RaceState.GRID;
+
+        startingCountdown.stop();
+        chequeredFlag.stop();
+
+        racers.values().forEach(RaceParticipant::reset);
+        ghosted.clear();
+        deltaGhosted = Map.of();
+        disconnectedAt.clear();
+        resetPlayerTicks();
+
+        regrid();
+        refreshGhosts();
+    }
+
+    public boolean disqualify(UUID participantId) {
+        if (raceState != RaceState.RACE && raceState != RaceState.CHEQUERED_FLAG) return false;
+
+        @Nullable EventParticipant participant = participants.getParticipantFromId(participantId);
+        if (participant == null) return false;
+
+        RaceParticipant racer = getRacer(participantId);
+        if (racer.isDisqualified()) return false;
+
+        racer.disqualified = true;
+
+        tower.remove(towerEntryCache.get(racer));
+        towerEntryCache.put(racer, tower.add(racer));
+
+        Player player = participant.getCurrentPlayer();
+        if (player.isOnline() && player.getInstance() == this) resetPlayer(player);
+
+        MinecraftServer.getGlobalEventHandler().call(new RaceLeaderboardUpdateEvent(this));
+
+        endIfAllDone();
+
+        return true;
     }
 
     public List<EventParticipant> getStartOrder() {
@@ -731,6 +850,10 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         private int completedPitCount = 0;
 
         private boolean finished = false;
+        private boolean disqualified = false;
+
+        private boolean inPit = false;
+        private int pittedOnLap = -1;
 
         private Component name;
 
@@ -759,11 +882,11 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         }
 
         public @Nullable TimedLap nextCheckpoint(Split split) {
-            if (finished) return null;
+            if (isDone()) return null;
 
             boolean completed = currentLap.advanceCheckpoint(split);
 
-            raceSplits.add(split);
+            if (completedLapCount < totalLaps) raceSplits.add(split);
 
             nextExpected++;
             globalCheckpointIndex++;
@@ -789,7 +912,9 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
             TimedLap completedLap = currentLap;
 
-            if (completedLapCount < totalLaps && raceState != RaceState.CHEQUERED_FLAG) {
+            boolean flagged = raceState == RaceState.CHEQUERED_FLAG || (completedLapCount >= totalLaps && hasServedPits());
+
+            if (!flagged) {
                 currentLap = new TimedLap(
                         track,
                         flap,
@@ -800,6 +925,33 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             }
 
             return completedLap;
+        }
+
+        boolean pit() {
+            if (isDone() || pittedOnLap == completedLapCount) return false;
+
+            pittedOnLap = completedLapCount;
+            completedPitCount++;
+
+            return true;
+        }
+
+        void reset() {
+            raceSplits.clear();
+            completedLaps.clear();
+            flap = null;
+            currentLap = new TimedLap(track, null);
+
+            globalCheckpointIndex = -1;
+            nextExpected = 0;
+            completedLapCount = 0;
+            completedPitCount = 0;
+            pittedOnLap = -1;
+
+            finished = false;
+            disqualified = false;
+            inPit = false;
+            deltaToAhead = 0;
         }
 
         public long getDeltaToAhead() {
@@ -816,6 +968,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
         @Override
         public boolean betterThan(RaceParticipant other) {
+            if (disqualified != other.disqualified) return other.disqualified;
 
             if (raceState == RaceState.GRID || raceState == RaceState.COUNTDOWN) {
                 int this_start = startOrder.indexOf(participants.getParticipantFromId(getParticipantId(this)));
@@ -870,5 +1023,13 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         public int getCompletedPitCount() { return completedPitCount; }
 
         public boolean isFinished() { return finished; }
+
+        public boolean isDisqualified() { return disqualified; }
+
+        public boolean isDone() { return finished || disqualified; }
+
+        public boolean isInPit() { return inPit; }
+
+        public boolean hasServedPits() { return completedPitCount >= totalPits; }
     }
 }

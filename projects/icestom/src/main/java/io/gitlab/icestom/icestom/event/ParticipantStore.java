@@ -10,10 +10,10 @@ public class ParticipantStore {
 
     private final Map<UUID, EventParticipant> weakParticipantMap = new HashMap<>();
 
-    private final Map<Player, EventParticipant> weakActiveParticipants = new HashMap<>();
+    private final Map<UUID, EventParticipant> weakActiveParticipants = new HashMap<>();
     private final Map<UUID, EventParticipant> weakParticipants = new HashMap<>();
 
-    private final Map<EventParticipant, Player> weakPreviousActiveParticipant = new HashMap<>();
+    private final Map<EventParticipant, UUID> weakPreviousActiveParticipant = new HashMap<>();
 
     public ParticipantStore() {
         this(List.of());
@@ -38,8 +38,8 @@ public class ParticipantStore {
 
         participant.getPlayers().forEach(player -> weakParticipants.put(player, participant));
 
-        weakActiveParticipants.put(participant.getCurrentPlayer(), participant);
-        weakPreviousActiveParticipant.put(participant, participant.getCurrentPlayer());
+        weakActiveParticipants.put(participant.getCurrentPlayer().getUuid(), participant);
+        weakPreviousActiveParticipant.put(participant, participant.getCurrentPlayer().getUuid());
     }
 
     public void removeParticipant(EventParticipant participant) {
@@ -48,8 +48,7 @@ public class ParticipantStore {
 
         participant.getPlayers().forEach(weakParticipants::remove);
 
-        weakActiveParticipants.remove(participant.getCurrentPlayer());
-        weakPreviousActiveParticipant.remove(participant);
+        weakActiveParticipants.remove(weakPreviousActiveParticipant.remove(participant));
     }
 
     public void updateActiveParticipant(EventParticipant eventParticipant) {
@@ -57,15 +56,18 @@ public class ParticipantStore {
             throw new UnsupportedOperationException("Can't update a participant that isn't participating!");
         }
 
-        Player old = weakPreviousActiveParticipant.get(eventParticipant);
+        UUID old = weakPreviousActiveParticipant.get(eventParticipant);
 
         weakActiveParticipants.remove(old);
-        weakActiveParticipants.put(eventParticipant.getCurrentPlayer(), eventParticipant);
-        weakPreviousActiveParticipant.put(eventParticipant, eventParticipant.getCurrentPlayer());
+        weakActiveParticipants.put(eventParticipant.getCurrentPlayer().getUuid(), eventParticipant);
+        weakPreviousActiveParticipant.put(eventParticipant, eventParticipant.getCurrentPlayer().getUuid());
     }
 
     public List<Player> getActivelyParticipatingPlayers() {
-        return List.copyOf(weakActiveParticipants.keySet());
+        return weakActiveParticipants.values().stream()
+                .map(EventParticipant::getCurrentPlayer)
+                .filter(Player::isOnline)
+                .toList();
     }
 
     public List<EventParticipant> getParticipants() {
@@ -81,11 +83,11 @@ public class ParticipantStore {
     }
 
     public boolean isPlayerActivelyParticipating(Player player) {
-        return weakActiveParticipants.containsKey(player);
+        return weakActiveParticipants.containsKey(player.getUuid());
     }
 
     public EventParticipant getParticipantFromActivePlayer(Player player) {
-        return weakActiveParticipants.get(player);
+        return weakActiveParticipants.get(player.getUuid());
     }
 
     public EventParticipant getParticipantFromPlayer(UUID player) {

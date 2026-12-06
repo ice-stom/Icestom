@@ -49,6 +49,7 @@ public class EventCommand extends Command {
         addSubcommand(new EventQuitCommand());
         addSubcommand(new EventGhostCommand("ghost", true));
         addSubcommand(new EventGhostCommand("unghost", false));
+        addSubcommand(new EventDisqualifyCommand());
     }
 
     public static class EventRunCommand extends Command {
@@ -625,6 +626,45 @@ public class EventCommand extends Command {
                 if (target != sender) {
                     target.sendMessage(Component.translatable(ghost ? "command.event.ghost.you_are_ghosted" : "command.event.ghost.you_are_unghosted"));
                 }
+            }, playerArgument);
+        }
+    }
+
+    public static class EventDisqualifyCommand extends Command {
+        public EventDisqualifyCommand() {
+            super("disqualify", "dsq");
+
+            setCondition(Permissions.require(Permissions.EVENT_DISQUALIFY));
+
+            var playerArgument = ArgumentType.Word("player");
+
+            addSyntax((sender, context) -> {
+                String playerName = context.get(playerArgument);
+
+                for (IceStomEvent<EventParticipant> event : IceStom.getInstance().getEventManager().getActiveEvents()) {
+                    for (EventStage stage : event.getLoadedStages()) {
+                        if (!(stage instanceof RaceStage race)) continue;
+
+                        for (EventParticipant participant : race.getParticipants().getParticipants()) {
+                            Player player = participant.getCurrentPlayer();
+
+                            if (!player.getUsername().equalsIgnoreCase(playerName) || !race.disqualify(participant.getUuid())) continue;
+
+                            sender.sendMessage(Component.translatable("command.event.disqualify.disqualified",
+                                    Argument.component("player", Component.text(player.getUsername()))
+                            ));
+
+                            if (player != sender && player.isOnline()) {
+                                player.sendMessage(Component.translatable("command.event.disqualify.you_are_disqualified"));
+                            }
+                            return;
+                        }
+                    }
+                }
+
+                sender.sendMessage(Component.translatable("command.event.disqualify.not_racing",
+                        Argument.component("player", Component.text(playerName))
+                ));
             }, playerArgument);
         }
     }

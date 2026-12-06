@@ -26,6 +26,11 @@ public class TickCountdown {
         return false;
     }
 
+    public void stop() {
+        ticks = 0;
+        running = false;
+    }
+
     public boolean isRunning() {
         return running;
     }

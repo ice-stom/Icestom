@@ -7,6 +7,7 @@ import io.gitlab.icestom.icestom.ui.theme.Themes;
 import io.gitlab.icestom.icestom.ui.translation.TranslationManager;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerPluginMessageEvent;
 import net.minestom.server.network.player.GameProfile;
@@ -92,7 +93,9 @@ public class IceStomPlayer extends Player implements EventParticipant {
 
     @Override
     public Player getCurrentPlayer() {
-        return this;
+        Player online = MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(getUuid());
+
+        return online != null ? online : this;
     }
 
     @Override

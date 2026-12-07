@@ -6,6 +6,7 @@ import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import net.kyori.adventure.key.Key;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Entity;
@@ -15,8 +16,6 @@ import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.network.packet.client.play.ClientTeleportConfirmPacket;
-import net.minestom.server.registry.RegistryKey;
-import net.minestom.server.world.DimensionType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -47,6 +46,10 @@ public abstract class BoatInstance extends SharedInstance {
     }
 
     public @Nullable Boat removeBoat(Player player) {
+        return removeBoat(player, true);
+    }
+
+    public @Nullable Boat removeBoat(Player player, boolean snapUpwards) {
         @Nullable Boat boat = boats.remove(player);
 
         if (boat != null) {
@@ -54,8 +57,10 @@ public abstract class BoatInstance extends SharedInstance {
 
             Boat boat1 = removeBoat(player, boat);
 
-            player.teleport(position.withY(Math.ceil(position.y())).withDirection(position.direction()));
-            player.setVelocity(Vec.ZERO);
+            if (snapUpwards) {
+                player.teleport(position.withY(Math.ceil(position.y())).withDirection(position.direction()));
+                player.setVelocity(Vec.ZERO);
+            }
 
             return boat1;
         }
@@ -84,7 +89,7 @@ public abstract class BoatInstance extends SharedInstance {
 
     @SuppressWarnings("UnstableApiUsage")
     public CompletableFuture<Boat> createBoat(Player player, Pos pos) {
-        removeBoat(player);
+        removeBoat(player, false);
 
         Key key = ((IceStomPlayer) player).preference(BOAT_TYPE);
 
@@ -100,13 +105,20 @@ public abstract class BoatInstance extends SharedInstance {
 
         if (player.getInstance() == this) {
             CompletableFuture<Boat> future = new CompletableFuture<>();
+            boat.setInstance(this, pos);
+
+            MinecraftServer.getSchedulerManager().execute(() -> {
+                if (!boat.isRemoved()) {
+                    boat.addPassenger(player);
+                    boat.addViewer(player);
+                }
+            });
 
             EventListener<@NotNull PlayerPacketEvent> listener = EventListener.builder(PlayerPacketEvent.class)
                     .filter(e -> e.getPlayer() == player && e.getPacket() instanceof ClientTeleportConfirmPacket)
                     .handler(_ -> {
                         if (boat.isRemoved()) return;
 
-                        boat.setInstance(this, pos);
                         boat.addPassenger(player);
                         boat.addViewer(player);
 

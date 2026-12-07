@@ -26,13 +26,14 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class TranslationManager extends MiniMessageTranslator {
 
     private static final Logger log = LoggerFactory.getLogger(TranslationManager.class);
 
     private final Map<Locale, Map<String, String>> locales = new HashMap<>();
-    private final Map<Theme, TranslatableComponentRenderer<Locale>> componentRenderers = new HashMap<>();
+    private final Map<Theme, TranslatableComponentRenderer<Locale>> componentRenderers = new ConcurrentHashMap<>();
 
     public TranslationManager(Class<?> rootClass) {
         loadTranslationsFromClassPath(rootClass);

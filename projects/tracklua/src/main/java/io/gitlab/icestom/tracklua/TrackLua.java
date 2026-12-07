@@ -37,6 +37,8 @@ public class TrackLua implements Closeable {
 
     private static final LuaState vm;
 
+    private static long deadline;
+
     static {
         vm = LuaState.newState();
         vm.openLibs(
@@ -65,15 +67,22 @@ public class TrackLua implements Closeable {
         worldUserDataWrapper.register(vm);
 
         vm.sandbox();
+
+        vm.callbacks().preempt(LuaCallbacks.Preempt.allocate((state, gc) -> {
+            if (deadline != 0 && System.nanoTime() >= deadline) {
+                throw state.error("Script execution timed out (2 seconds)");
+            }
+
+            return false;
+        }, Arena.global()));
     }
 
     private final TrackLuaHandle handle;
     private final LuaState lua;
     private final int threadRef;
 
-    private long deadline;
-    private boolean running;
     private boolean finished;
+    private boolean closed;
 
     private final BatchQueue<LuaEventProxy> eventQueue = new BatchQueue<>();
 
@@ -112,7 +121,6 @@ public class TrackLua implements Closeable {
             LuaStatus status;
             try {
                 deadline = System.nanoTime() + TIMEOUT_NANOS;
-                running = true;
                  status = lua.resume(null, 1);
             } catch (LuaError error) {
                 finished = true;
@@ -129,7 +137,7 @@ public class TrackLua implements Closeable {
                 }
             }
         } finally {
-            running = false;
+            deadline = 0;
         }
 
         return finished;
@@ -151,14 +159,6 @@ public class TrackLua implements Closeable {
     private void init(TrackLuaHandle handle) throws LuauCompileException, IOException {
 
         lua.sandboxThread();
-
-        lua.callbacks().preempt(LuaCallbacks.Preempt.allocate((state, gc) -> {
-            if (running && System.nanoTime() >= deadline) {
-                throw state.error("Script execution timed out (2 seconds)");
-            }
-
-            return false;
-        }, Arena.global()));
 
         String trackId = handle.getTrackFile().getId();
 
@@ -189,6 +189,9 @@ public class TrackLua implements Closeable {
     @Override
     public void close() {
         synchronized (vm) {
+            if (closed) return;
+            closed = true;
+            finished = true;
             vm.unref(threadRef);
         }
     }

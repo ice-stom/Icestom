@@ -81,6 +81,8 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
 
             stage.cleanup();
         });
+
+        stages.clear();
     }
 
     public List<EventStage> getLoadedStages() {

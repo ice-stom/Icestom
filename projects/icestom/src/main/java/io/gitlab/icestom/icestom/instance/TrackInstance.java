@@ -37,6 +37,7 @@ import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.GlobalEventHandler;
 import net.minestom.server.event.instance.InstanceRegisterEvent;
+import net.minestom.server.event.instance.InstanceUnregisterEvent;
 import net.minestom.server.event.player.PlayerBlockBreakEvent;
 import net.minestom.server.event.player.PlayerBlockPlaceEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
@@ -99,6 +100,10 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
         }
 
         lua = trackLua;
+
+        eventNode().addListener(InstanceUnregisterEvent.class, _ -> {
+            if (lua != null) lua.close();
+        });
 
         eventNode().addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
         eventNode().addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));

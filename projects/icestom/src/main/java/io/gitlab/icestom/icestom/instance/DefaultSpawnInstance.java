@@ -146,6 +146,7 @@ public class DefaultSpawnInstance extends InstanceContainer implements SpawnInst
 
     @Override
     public Pos spawnLocation(Player player) {
-        return Pos.ZERO;
+        // TODO: Add as config option
+        return new Pos(36.5, 31, -97.5);
     }
 }

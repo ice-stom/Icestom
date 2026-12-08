@@ -84,8 +84,6 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
         this.ticket = ticket;
         this.track = track;
 
-        setChunkSupplier(LightingChunk::new);
-
         TrackLua trackLua = null;
         if (IceStomConfig.getConfig().icestom.experimental_enable_tracklua) {
             LuaFileSystem fs = track.getLuaFileSystem();

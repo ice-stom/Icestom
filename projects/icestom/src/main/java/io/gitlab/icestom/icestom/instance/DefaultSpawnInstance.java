@@ -71,66 +71,6 @@ public class DefaultSpawnInstance extends InstanceContainer implements SpawnInst
 
     @Override
     public void init() {
-        {
-            Entity entity = new Entity(EntityType.TEXT_DISPLAY);
-            entity.setNoGravity(true);
-            TextDisplayMeta meta = (TextDisplayMeta) entity.getEntityMeta();
-
-            meta.setBackgroundColor(0);
-            meta.setText(Component.text("Spawn"));
-            meta.setBrightness(15, 15);
-            meta.setBillboardRenderConstraints(AbstractDisplayMeta.BillboardConstraints.CENTER);
-            meta.setScale(Vec.ONE.mul(4));
-
-            entity.setInstance(this, new Pos(0, 2, 0));
-        }
-
-        {
-            TextComponent.Builder builder = Component.text();
-
-            for (int i = 0; i < 9; i++) {
-                builder.appendSpace();
-                builder.append(TextFormatter.getIcestomLogoRow(i));
-                builder.appendSpace();
-                builder.appendSpace();
-
-                if (i == 3) {
-
-                    builder.append(Component.text("I", TextColor.color(TextFormatter.ICESTOM_LOGO_COLOR[0])));
-                    builder.append(Component.text("c", TextColor.color(TextFormatter.ICESTOM_LOGO_COLOR[1])));
-                    builder.append(Component.text("e", TextColor.color(TextFormatter.ICESTOM_LOGO_COLOR[2])));
-                    builder.append(Component.text("St", TextColor.color(TextFormatter.ICESTOM_LOGO_COLOR[3])));
-                    builder.append(Component.text("om", TextColor.color(TextFormatter.ICESTOM_LOGO_COLOR[4])));
-
-                    builder.appendSpace();
-
-                    builder.append(Component.text("v" + IceStom.VERSION));
-                } else if (i == 4) {
-                    builder.append(Component.text("\"rewriting tracks again\""));
-                } else if (i == 5) {
-                    builder.append(Component.text("- microwavedram"));
-                }
-
-                builder.appendSpace();
-
-                if (i != 8) builder.appendNewline();
-            }
-
-            Entity entity = new Entity(EntityType.TEXT_DISPLAY);
-            entity.setNoGravity(true);
-            TextDisplayMeta meta = (TextDisplayMeta) entity.getEntityMeta();
-
-            meta.setBackgroundColor(0);
-            meta.setText(builder.build());
-            meta.setBrightness(15, 15);
-            meta.setScale(Vec.ONE.mul(500));
-            meta.setAlignLeft(true);
-            meta.setLineWidth(500);
-
-            meta.setTranslation(new Vec(0, 0, -1000));
-
-            entity.setInstance(this, new Pos(0, 0, 0).withYaw(180));
-        }
     }
 
     @Override

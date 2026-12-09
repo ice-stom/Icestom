@@ -280,6 +280,8 @@ public class IceStom {
 
             interfaceHolder.stopWatching(player);
 
+            timeTrialManager.release(player);
+
             if (player.getInstance() instanceof PlayerHolder playerHolder) {
                 playerHolder.drop(player);
             }

@@ -334,6 +334,9 @@ public class IceStom {
         commandManager.register(new GamemodeCommand());
         commandManager.register(new PanelCommand());
         commandManager.register(new PlaybackCommand());
+        commandManager.register(new PlayerCommand());
+        commandManager.register(new SpectateCommand());
+        commandManager.register(new TeleportCommand());
 
         InstanceManager instanceManager = MinecraftServer.getInstanceManager();
         instanceManager.registerInstance(spawnInstance);

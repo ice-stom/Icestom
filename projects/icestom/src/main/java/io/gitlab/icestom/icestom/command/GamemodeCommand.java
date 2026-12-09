@@ -1,5 +1,6 @@
 package io.gitlab.icestom.icestom.command;
 
+import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.builder.Command;
 import net.minestom.server.command.builder.arguments.ArgumentType;
@@ -37,8 +38,12 @@ public class GamemodeCommand extends Command {
             @Nullable GameMode gameMode = getGamemode(gamemode_arg);
 
             if (gameMode != null) {
-                MinecraftServer.getGlobalEventHandler()
-                        .call(new PlayerGameModeRequestEvent(player, gameMode));
+                if (player instanceof IceStomPlayer player1 && player1.hasPermission("icestom.gamemode_anywhere")) {
+                    player.setGameMode(gameMode);
+                } else {
+                    MinecraftServer.getGlobalEventHandler()
+                            .call(new PlayerGameModeRequestEvent(player, gameMode));
+                }
             }
 
         }, gamemode);

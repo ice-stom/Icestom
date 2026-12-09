@@ -9,8 +9,10 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerPluginMessageEvent;
+import net.minestom.server.event.player.PlayerStartSneakingEvent;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.jetbrains.annotations.NotNull;
@@ -36,6 +38,10 @@ public class IceStomPlayer extends Player implements EventParticipant {
         eventNode().addListener(PlayerPluginMessageEvent.class, event -> {
             seenPluginMessageChannels.add(event.getIdentifier());
         });
+
+        eventNode().addListener(PlayerStartSneakingEvent.class, event -> {
+            stopSpectating();
+        });
     }
 
     public boolean hasSeenPluginMessageChannel(String channel) {
@@ -44,6 +50,29 @@ public class IceStomPlayer extends Player implements EventParticipant {
 
     public @NotNull Component translate(@NotNull Component component) {
         return translationManager.render(component, getLocale(), Themes.DEFAULT_THEME);
+    }
+
+    @Override
+    public boolean setGameMode(@NotNull GameMode gameMode) {
+        if (super.setGameMode(gameMode)) {
+            if (gameMode == GameMode.SPECTATOR) {
+                updateViewableRule(viewer -> viewer.getGameMode() == GameMode.SPECTATOR);
+            } else {
+                updateViewableRule(null);
+            }
+
+            if (getInstance() != null) {
+                for (Player other : getInstance().getPlayers()) {
+                    if (other != this && other.getGameMode() == GameMode.SPECTATOR) {
+                        other.updateViewableRule();
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     @SuppressWarnings("unchecked")

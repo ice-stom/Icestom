@@ -5,6 +5,7 @@ import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.TrackLoad;
 import io.gitlab.icestom.icestom.track.library.source.FileSystemSource;
 import io.gitlab.icestom.icestom.track.library.source.TrackSource;
+import net.minestom.server.MinecraftServer;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +33,8 @@ public class TrackLibrary {
 
     private final Map<UUID, TrackLoad> trackLoads = new HashMap<>();
     private final Map<UUID, Integer> refCounts = new HashMap<>();
+
+    private final Map<UUID, CompletableFuture<TrackLoad>> pending = new HashMap<>();
 
     public void init() {
         IceStomConfig.getConfig().library.forEach((id, uri_s) -> {
@@ -94,9 +97,23 @@ public class TrackLibrary {
             return CompletableFuture.completedFuture(Optional.empty());
         }
 
-        return source.loadTrack(track_id).thenApply(load -> {
+        CompletableFuture<TrackLoad> future;
+        synchronized (this) {
+            TrackLoad existing = trackLoads.get(instance_id);
+            if (existing != null) {
+                return CompletableFuture.completedFuture(Optional.of(new Ticket(instance_id, existing)));
+            }
+            future = pending.computeIfAbsent(instance_id, _ ->
+                    source.loadTrack(track_id).whenComplete((load, err) -> {
+                        synchronized (TrackLibrary.this) {
+                            pending.remove(instance_id);
+                            if (load != null) trackLoads.put(instance_id, load);
+                        }
+                    }));
+        }
+
+        return future.thenApply(load -> {
             synchronized (TrackLibrary.this) {
-                trackLoads.put(instance_id, load);
                 return Optional.of(new Ticket(instance_id, load));
             }
         });
@@ -162,6 +179,8 @@ public class TrackLibrary {
         }
 
         public void burn() {
+            VirtualTrackInstance toDispose = null;
+
             synchronized (TrackLibrary.this) {
                 if (state == State.BURNT) return;
                 state = State.BURNT;
@@ -172,9 +191,16 @@ public class TrackLibrary {
                     refCounts.remove(trackInstanceId);
                     trackLoads.remove(trackInstanceId, trackLoad);
                     trackLoad.cancel();
+                    toDispose = trackLoad.map();
                 } else {
                     refCounts.put(trackInstanceId, refs - 1);
                 }
+            }
+
+            if (toDispose != null) {
+                VirtualTrackInstance map = toDispose;
+                trackLoad.fullyLoaded().whenComplete((_, _) ->
+                        MinecraftServer.getSchedulerManager().scheduleNextTick(map::dispose));
             }
         }
 

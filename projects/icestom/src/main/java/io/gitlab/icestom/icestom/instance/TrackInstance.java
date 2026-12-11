@@ -53,6 +53,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writePacket;
 import static io.gitlab.icestom.icestom.util.DisplayEntityConverter.*;
@@ -106,8 +107,18 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
         eventNode().addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
         eventNode().addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
 
+        final AtomicReference<Runnable> listener = new AtomicReference<>();
+
+        eventNode().addListener(InstanceUnregisterEvent.class, event -> {
+            Runnable runnable = listener.get();
+            if (runnable != null) {
+                runnable.run();
+                listener.set(null);
+            }
+        });
+
         eventNode().addListener(InstanceRegisterEvent.class, event -> {
-            track.getMap().onNewDisplayEntity(nbt -> {
+            listener.set(track.getMap().onNewDisplayEntity(nbt -> {
                 String id = nbt.getString("id");
 
                 Entity entity = switch (id) {
@@ -126,7 +137,7 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
                 double z = pos.getDouble(2);
 
                 entity.setInstance(this, new Pos(x, y, z));
-            });
+            }));
         });
 
         eventNode().addListener(PlayerPacketEvent.class, event -> {

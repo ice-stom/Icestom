@@ -37,6 +37,41 @@ public class DebugCommand extends Command {
         addSubcommand(new Logo());
         addSubcommand(new LibraryCommand());
         addSubcommand(new TimeTrialManagerCommand());
+        addSubcommand(new ChunksCommand());
+    }
+
+    public static class ChunksCommand extends Command {
+        public ChunksCommand() {
+            super("chunks");
+
+            TrackLibrary library = IceStom.getInstance().getTrackLibrary();
+
+            setDefaultExecutor((sender, _) -> {
+                sender.sendMessage(Component.text("Registered instances:", NamedTextColor.GOLD));
+                for (Instance instance : MinecraftServer.getInstanceManager().getInstances()) {
+                    sender.sendMessage(Component.text(" - %s %s chunks=%d entities=%d".formatted(
+                            instance.getClass().getSimpleName(), instance.getUuid(),
+                            instance.getChunks().size(), instance.getEntities().size()
+                    ), NamedTextColor.GRAY));
+                }
+
+                Map<UUID, TrackLoad> loads = library.getTrackLoads();
+                Map<UUID, Integer> refs = library.getRefCounts();
+
+                sender.sendMessage(Component.text("Track maps (" + loads.size() + "):", NamedTextColor.GOLD));
+                int totalChunks = 0;
+                for (var entry : loads.entrySet()) {
+                    var map = entry.getValue().map();
+                    int chunks = map.getChunks().size();
+                    totalChunks += chunks;
+                    sender.sendMessage(Component.text(" - %s chunks=%d entities=%d refs=%d".formatted(
+                            map.getUuid(), chunks, map.getEntities().size(),
+                            refs.getOrDefault(entry.getKey(), 0)
+                    ), NamedTextColor.GRAY));
+                }
+                sender.sendMessage(Component.text("Total map chunks: " + totalChunks, NamedTextColor.GOLD));
+            });
+        }
     }
 
     public static class TimeTrialManagerCommand extends Command {

@@ -10,19 +10,32 @@ import io.gitlab.icestom.tracklua.WorldLuaHandle;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.UUID;
 
 public class LuaTrackImpl implements TrackLuaHandle {
 
-    private final TrackInstance trackInstance;
+    private final WeakReference<TrackInstance> trackRef;
 
     public LuaTrackImpl(TrackInstance trackInstance) {
-        this.trackInstance = trackInstance;
+        this.trackRef = new WeakReference<>(trackInstance);
+    }
+
+    static <T> T unref(WeakReference<T> weak) {
+        T v = weak.get();
+
+        if (v == null) {
+            throw new RuntimeException("Track has been cleaned up");
+        }
+
+        return v;
     }
 
     @Override
     public void teleportPlayer(UUID player, Location location) {
+        TrackInstance trackInstance = unref(trackRef);
+
         Player instance = trackInstance.getPlayerByUuid(player);
 
         if (instance != null) instance.teleport(PositionConverter.fromLocation(location));
@@ -30,10 +43,14 @@ public class LuaTrackImpl implements TrackLuaHandle {
 
     @Override
     public List<UUID> getPlayers() {
+        TrackInstance trackInstance = unref(trackRef);
+
         return trackInstance.getPlayers().stream().map(Entity::getUuid).toList();
     }
 
     public WorldLuaHandle getWorld() {
+        TrackInstance trackInstance = unref(trackRef);
+
         return new LuaMutableTrackInstance(trackInstance);
     }
 
@@ -41,31 +58,43 @@ public class LuaTrackImpl implements TrackLuaHandle {
 
     @Override
     public void subscribeTrigger(String tag) {
+        TrackInstance trackInstance = unref(trackRef);
+
         trackInstance.subscribeTriggerId(tag);
     }
 
     @Override
     public void subscribeRegion(String tag) {
+        TrackInstance trackInstance = unref(trackRef);
+
         trackInstance.subscribeRegionId(tag);
     }
 
     @Override
     public void unsubscribeTrigger(String tag) {
+        TrackInstance trackInstance = unref(trackRef);
+
         trackInstance.unsubscribeTriggerId(tag);
     }
 
     @Override
     public void unsubscribeRegion(String tag) {
+        TrackInstance trackInstance = unref(trackRef);
+
         trackInstance.unsubscribeRegionId(tag);
     }
 
     @Override
     public TrackFile getTrackFile() {
+        TrackInstance trackInstance = unref(trackRef);
+
         return trackInstance.getTrack().getSource();
     }
 
     @Override
     public LuaFileSystem getFileSystem() {
+        TrackInstance trackInstance = unref(trackRef);
+
         return trackInstance.getTrack().getLuaFileSystem();
     }
 }

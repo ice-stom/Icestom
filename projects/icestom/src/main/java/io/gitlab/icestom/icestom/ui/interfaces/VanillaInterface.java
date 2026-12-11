@@ -876,7 +876,14 @@ public class VanillaInterface implements InterfaceProvider {
             text.append(Component.text(" "));
             text.append(Component.text(racer.getCurrentLapNumber() + "/" + instance.getTotalLaps()));
             text.append(Component.text(" "));
-            text.append(TextFormatter.getTimeRounded(lap.getCurrentTime(tick)).color(NamedTextColor.YELLOW));
+            if (racer.hasServedPits()) {
+                text.append(TextFormatter.getTimeRounded(lap.getCurrentTime(tick)).color(NamedTextColor.YELLOW));
+            } else {
+                int pits = racer.getCompletedPitCount();
+
+                text.append(Component.text("Pits: ", NamedTextColor.GRAY)
+                        .append(Component.text(pits + "/" + instance.getTotalPits(), pits > 0 ? NamedTextColor.GOLD : NamedTextColor.RED)));
+            }
 
             if (racer.getCompletedLapCount() > 0) {
                 text.append(Component.text(" - "));

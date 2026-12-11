@@ -5,6 +5,7 @@ import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
+import io.gitlab.icestom.icestom.entity.Rod;
 import net.kyori.adventure.key.Key;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
@@ -15,7 +16,6 @@ import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.network.packet.client.play.ClientTeleportConfirmPacket;
-import net.minestom.server.registry.RegistryKey;
 import net.minestom.server.world.DimensionType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -31,6 +31,7 @@ public abstract class BoatInstance extends SharedInstance {
 
     private static final Logger log = LoggerFactory.getLogger(BoatInstance.class);
     private final Map<Player, Boat> boats = new HashMap<>();
+    private final Map<Boat, Rod> rods = new HashMap<>();
 
     public static final PreferenceKey<Key> BOAT_TYPE = IceStom.getInstance().getPreferenceRegistry().register(new PreferenceKey<>(
             Key.key(IceStom.NAMESPACE, "boat_type"),
@@ -64,6 +65,11 @@ public abstract class BoatInstance extends SharedInstance {
     }
 
     public Boat removeBoat(Player player, @NotNull Boat boat) {
+
+        Rod rod = rods.remove(boat);
+
+        if (rod != null) rod.remove(true);
+
         if (boat.getVehicle() instanceof GridBoatHolder gridBoatHolder) {
             gridBoatHolder.remove();
         }
@@ -110,6 +116,11 @@ public abstract class BoatInstance extends SharedInstance {
                         boat.addPassenger(player);
                         boat.addViewer(player);
 
+                        Rod rod = new Rod(boat);
+                        rod.setInstance(this);
+
+                        rods.put(boat, rod);
+
                         future.complete(boat);
                     })
                     .expireCount(1)
@@ -121,6 +132,9 @@ public abstract class BoatInstance extends SharedInstance {
         } else {
             boat.setInstance(this, pos);
             boat.addPassenger(player);
+
+            Rod rod = new Rod(boat);
+            rod.setInstance(this);
         }
 
         player.teleport(pos.withPitch(player.getPosition().pitch()));

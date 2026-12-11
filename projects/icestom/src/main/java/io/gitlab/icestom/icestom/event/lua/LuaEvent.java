@@ -39,8 +39,14 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
         vm = LuaState.newState();
 
         vm.openRequire(new EmptyModuleResolver());
-        vm.openLibs(BuilinLibrary.BASE);
-        vm.openLibs(BuilinLibrary.DEBUG);
+        vm.openLibs(
+                BuilinLibrary.BASE,
+                BuilinLibrary.DEBUG,
+                BuilinLibrary.COROUTINE,
+                BuilinLibrary.MATH,
+                BuilinLibrary.STRING,
+                BuilinLibrary.TABLE,
+                BuilinLibrary.BIT32);
 
         resultUserdataWrapper.register(vm);
         eventUserdataWrapper.register(vm);

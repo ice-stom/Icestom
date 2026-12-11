@@ -3,9 +3,7 @@ package io.gitlab.icestom.icestom.instance.proxy;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.instance.TrackInstance;
 import net.hollowcube.luau.LuaError;
-import net.kyori.adventure.key.Key;
 import net.minestom.server.instance.block.Block;
-import org.intellij.lang.annotations.Subst;
 
 public class LuaMutableTrackInstance extends LuaInstanceContainer {
 
@@ -23,14 +21,17 @@ public class LuaMutableTrackInstance extends LuaInstanceContainer {
     }
 
     @Override
-    public void setBlock(int x, int y, int z, @Subst("minecraft:air") String material) throws UnwritableWorldException {
+    public void setBlock(int x, int y, int z, String material) throws UnwritableWorldException {
         if (!writeable) throw new UnwritableWorldException();
 
-        Key key = Key.key(material);
+        Block block;
+        try {
+            block = Block.fromState(material);
+        } catch (IllegalArgumentException e) {
+            throw new LuaError("Invalid block " + material);
+        }
 
-        Block block = Block.fromKey(key);
-
-        if (block == null) throw new LuaError("Unknown block " + key);
+        if (block == null) throw new LuaError("Unknown block " + material);
 
         instance.setBlock(x, y, z, block);
     }

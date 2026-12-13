@@ -30,6 +30,42 @@ Otherwise, you can build IceStom from source by cloning this repository and buil
 > and publish the `:Protocol` to your local maven repo.
 > scuffed? yes.
 
+# Building from source
+Icestom requires some... bullshittery to be built.
+
+First cloning all projects required:
+```
+git clone -b dev https://github.com/OpenBoatUtils/OpenBoatUtils.git
+git clone https://github.com/ice-stom/polar.git
+```
+As for icestom itself:
+```
+git clone https://github.com/ice-stom/Icestom.git
+```
+If you want to compile development branch instead run::
+```
+git clone -b dev https://github.com/ice-stom/Icestom.git
+```
+
+After this we have to publish to our local maven (.m2 directory on your disk). Now we are gonna cd into each requirement and run:
+for polar:
+```
+./gradlew :publishToMavenLocal # Linux
+./gradlew.bat :publishToMavenLocal # Windows
+```
+For OBU :
+```
+./gradlew Protocol:publishToMavenLocal # Linux
+./gradlew.bat Protocol:publishToMavenLocal # Windows
+```
+
+Now we are ready to compile (run these in the icestom root directory):
+```bash
+./gradlew build # Linux
+./gradlew.bat build # Windows
+```
+Now at `projects/icestom/build/libs` the server.jar will appear.
+
 # Advantages and Disadvantages
 Icestom is very different from other Minecraft servers.
 

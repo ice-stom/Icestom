@@ -819,7 +819,7 @@ public class EventCommand extends Command {
         };
     }
 
-    public static class EventAddCommand extends EventSubcommand {
+    public static class EventAddCommand extends Command {
         public EventAddCommand() {
             super("add");
 
@@ -829,26 +829,64 @@ public class EventCommand extends Command {
             var stageArgument = ArgumentType.String("stage_name").setSuggestionCallback(EventCommand::suggestLoadedStages);
             var playerArgument = ArgumentType.Word("player");
 
-            addSyntax((sender, context) -> {
-                EventStage stage = stage(sender, context);
+            addSyntax(EventAddCommand::run, eventArgument);
+            addSyntax(EventAddCommand::run, eventArgument, stageArgument);
+            addSyntax(EventAddCommand::run, eventArgument, stageArgument, playerArgument);
+        }
+
+        private static void run(CommandSender sender, CommandContext context) {
+            Selection selection = select(sender, context, false, "event", "stage_name", "player");
+            if (selection == null) return;
+
+            List<String> args = selection.args();
+
+            if (args.isEmpty() || args.size() > 2) {
+                sender.sendMessage(Component.translatable("command.event.add.usage"));
+                return;
+            }
+
+            String username = args.getLast();
+            Player target = MinecraftServer.getConnectionManager().getOnlinePlayerByUsername(username);
+
+            if (target == null) {
+                sender.sendMessage(Component.translatable("command.event.player_not_found",
+                        Argument.component("player", Component.text(username))
+                ));
+                return;
+            }
+
+            EventManager events = IceStom.getInstance().getEventManager();
+            Component player = Component.text(target.getUsername());
+
+            if (args.size() == 2) {
+                EventStage stage = getStage(sender, selection.event(), args.getFirst());
                 if (stage == null) return;
 
-                Player target = MinecraftServer.getConnectionManager().getOnlinePlayerByUsername(context.get(playerArgument));
-
-                if (target == null) {
-                    sender.sendMessage(Component.translatable("command.event.player_not_found",
-                            Argument.component("player", Component.text(context.get(playerArgument)))
-                    ));
-                    return;
-                }
-
-                boolean added = IceStom.getInstance().getEventManager().joinLate(stage, target);
-
-                sender.sendMessage(Component.translatable(added ? "command.event.add.added" : "command.event.add.failed",
-                        Argument.component("player", Component.text(target.getUsername())),
-                        Argument.component("stage", stageName(context))
+                sender.sendMessage(Component.translatable(events.joinLate(stage, target) ? "command.event.add.added" : "command.event.add.failed",
+                        Argument.component("player", player),
+                        Argument.component("stage", Component.text(stage.getStageName()))
                 ));
-            }, eventArgument, stageArgument, playerArgument);
+                return;
+            }
+
+            @Nullable EventStage added = events.addToEvent(selection.event(), target);
+
+            if (added == null) {
+                sender.sendMessage(Component.translatable("command.event.add.failed",
+                        Argument.component("player", player),
+                        Argument.component("stage", Component.text(selection.event().getName()))
+                ));
+            } else if (added == selection.event()) {
+                sender.sendMessage(Component.translatable("command.event.add.queued",
+                        Argument.component("player", player),
+                        Argument.component("event", Component.text(selection.event().getName()))
+                ));
+            } else {
+                sender.sendMessage(Component.translatable("command.event.add.added",
+                        Argument.component("player", player),
+                        Argument.component("stage", Component.text(added.getStageName()))
+                ));
+            }
         }
     }
 

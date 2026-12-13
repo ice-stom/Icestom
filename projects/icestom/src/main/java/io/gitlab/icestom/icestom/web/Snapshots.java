@@ -6,6 +6,11 @@ import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.event.IceStomEvent;
+import io.gitlab.icestom.icestom.event.ParticipantStoreHolder;
+import io.gitlab.icestom.icestom.event.Quittable;
+import io.gitlab.icestom.icestom.event.ReadyCheck;
+import io.gitlab.icestom.icestom.event.Result;
+import io.gitlab.icestom.icestom.event.StageResults;
 import io.gitlab.icestom.icestom.event.stage.StageOption;
 import io.gitlab.icestom.icestom.event.stage.StageSchema;
 import io.gitlab.icestom.icestom.event.Signups;
@@ -53,6 +58,19 @@ final class Snapshots {
 
         root.add("players", players);
 
+        JsonArray finished = new JsonArray();
+
+        for (IceStomEvent<EventParticipant> event : IceStom.getInstance().getEventManager().getFinishedEvents()) {
+            JsonObject json = new JsonObject();
+            json.addProperty("id", event.getId().toString());
+            json.addProperty("name", event.getStageName());
+            json.addProperty("results", event.getResults().size());
+
+            finished.add(json);
+        }
+
+        root.add("finished", finished);
+
         root.add("signups", IceStom.getInstance().getEventManager().readSignups(Snapshots::signups));
 
         return root;
@@ -92,6 +110,61 @@ final class Snapshots {
         return array;
     }
 
+    static JsonObject results(IceStomEvent<EventParticipant> event) {
+        JsonObject json = new JsonObject();
+        json.addProperty("id", event.getId().toString());
+        json.addProperty("name", event.getStageName());
+
+        JsonArray stages = new JsonArray();
+
+        for (StageResults stageResults : event.getResults()) {
+            JsonObject stage = new JsonObject();
+            stage.addProperty("name", stageResults.name());
+            stage.addProperty("final", stageResults.isFinal());
+
+            JsonArray rows = new JsonArray();
+            List<Result<EventParticipant>> results = stageResults.results();
+
+            for (int i = 0; i < results.size(); i++) {
+                Result<EventParticipant> result = results.get(i);
+
+                JsonObject row = new JsonObject();
+                row.addProperty("position", i + 1);
+                row.addProperty("name", result.getParticipant().getCurrentPlayer().getUsername());
+
+                if (result.get(Result.FINISH_TIME) instanceof Long time) {
+                    row.addProperty("time", time);
+                } else if (result.get(Result.FINISHED) != null) {
+                    row.addProperty("status", Boolean.TRUE.equals(result.get(Result.DISQUALIFIED)) ? "DSQ" : "DNF");
+                } else if (result.get(Result.QUALIFYING_TIME) instanceof Long time) {
+                    row.addProperty("time", time);
+                }
+
+                if (result.get(Result.START_POSITION) instanceof Integer start) row.addProperty("start", start);
+
+                @Nullable Long best = StageResults.bestLap(result);
+                if (best != null) row.addProperty("bestLap", best);
+
+                JsonArray laps = new JsonArray();
+                StageResults.lapTimes(result).forEach(laps::add);
+                row.add("laps", laps);
+
+                JsonArray pitLaps = new JsonArray();
+                if (result.get(Result.PIT_LAPS) instanceof List<?> list) list.forEach(lap -> pitLaps.add((Integer) lap));
+                row.add("pitLaps", pitLaps);
+
+                rows.add(row);
+            }
+
+            stage.add("rows", rows);
+            stages.add(stage);
+        }
+
+        json.add("stages", stages);
+
+        return json;
+    }
+
     private static JsonObject event(IceStomEvent<EventParticipant> event, Set<Player> busy) {
         JsonObject json = new JsonObject();
         json.addProperty("id", event.getId().toString());
@@ -105,6 +178,21 @@ final class Snapshots {
         }
 
         json.add("stages", stages);
+
+        JsonArray queued = new JsonArray();
+
+        for (EventParticipant participant : event.getQueuedEntrants()) {
+            if (participant instanceof Player player) busy.add(player);
+
+            JsonObject entry = new JsonObject();
+            entry.addProperty("uuid", participant.getUuid().toString());
+            entry.addProperty("name", participant.getCurrentPlayer().getUsername());
+
+            queued.add(entry);
+        }
+
+        json.add("queued", queued);
+        json.addProperty("results", event.getResults().size());
 
         return json;
     }
@@ -150,6 +238,30 @@ final class Snapshots {
         }
 
         json.add("players", players);
+        json.addProperty("removable", stage instanceof Quittable && !IceStomEvent.hasEnded(stage));
+        json.addProperty("readyCheckable", stage instanceof ParticipantStoreHolder && !IceStomEvent.hasEnded(stage));
+
+        @Nullable ReadyCheck readyCheck = stage instanceof ParticipantStoreHolder holder ? IceStom.getInstance().getEventManager().getReadyCheck(holder) : null;
+
+        if (readyCheck == null) {
+            json.add("readyCheck", null);
+        } else {
+            JsonArray waiting = new JsonArray();
+
+            for (UUID uuid : readyCheck.getWaiting()) {
+                Player online = MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(uuid);
+
+                JsonObject entry = new JsonObject();
+                entry.addProperty("uuid", uuid.toString());
+                entry.addProperty("name", online == null ? uuid.toString() : online.getUsername());
+
+                waiting.add(entry);
+            }
+
+            JsonObject check = new JsonObject();
+            check.add("waiting", waiting);
+            json.add("readyCheck", check);
+        }
 
         if (stage instanceof RaceStage race) {
             JsonObject grid = new JsonObject();

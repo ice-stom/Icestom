@@ -138,7 +138,7 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
 
         HeatPlan plan = HeatPlan.of(options);
         List<List<Result<EventParticipant>>> heats = plan.assign(
-                Seeding.seed(results, result -> result.getParticipant().getUuid(), fill, track)
+                Seeding.seed(withPendingEntrants(results), result -> result.getParticipant().getUuid(), fill, track)
         );
 
         Map<Integer, List<Result<EventParticipant>>> heatResults = new HashMap<>();

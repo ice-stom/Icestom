@@ -14,7 +14,7 @@ public class RaceTimingTower extends Tower<RaceStage.RaceParticipant> {
     public RaceTimingTower() {
         super(List.of(
                 new TowerColumn<>(Key.key(IceStom.NAMESPACE, "position"), Component.text("Pos"), entry -> entry.getIndex() + 1),
-                new TowerColumn<>(DELTA, Component.text("Delta"), entry -> entry.getIndex() == 0 ? null : entry.getItem().getDeltaToAhead()),
+                new TowerColumn<>(DELTA, Component.text("Delta"), entry -> entry.getPrevious() == null ? null : entry.getItem().getGapTo(entry.getPrevious().getItem())),
                 new TowerColumn<>(Key.key(IceStom.NAMESPACE, "name"), Component.text("Name"), entry -> entry.getItem().getDisplayName()),
                 new TowerColumn<>(PITS, Component.text("Pits"), entry -> entry.getItem().getCompletedPitCount())
         ));

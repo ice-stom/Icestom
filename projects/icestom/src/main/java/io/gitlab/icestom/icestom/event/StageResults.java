@@ -118,13 +118,13 @@ public record StageResults(String name, List<Result<EventParticipant>> results, 
         );
     }
 
-    private static List<Long> lapTimes(Result<EventParticipant> result) {
+    public static List<Long> lapTimes(Result<EventParticipant> result) {
         if (!(result.get(Result.LAP_TIMES) instanceof List<?> list)) return List.of();
 
         return list.stream().map(Long.class::cast).toList();
     }
 
-    private static @Nullable Long bestLap(Result<EventParticipant> result) {
+    public static @Nullable Long bestLap(Result<EventParticipant> result) {
         return lapTimes(result).stream().min(Long::compare).orElse(null);
     }
 }

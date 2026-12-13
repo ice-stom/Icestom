@@ -920,8 +920,6 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
         private Component name;
 
-        private long deltaToAhead = 0;
-
         RaceParticipant(Component name) {
             this.name = name;
             currentLap = new TimedLap(
@@ -1016,11 +1014,6 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             finished = false;
             disqualified = false;
             inPit = false;
-            deltaToAhead = 0;
-        }
-
-        public long getDeltaToAhead() {
-            return deltaToAhead;
         }
 
         public @Nullable Long getGapTo(RaceParticipant other) {
@@ -1047,20 +1040,14 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             int mine = getRaceSplits().size();
             int theirs = other.getRaceSplits().size();
 
-            int shared = Math.min(mine, theirs) - 1;
-            long delta = shared < 0 ? 0 : getRaceSplits().get(shared).ms() - other.getRaceSplits().get(shared).ms();
+            if (mine != theirs) return mine > theirs;
 
-            if (mine > theirs) {
-                deltaToAhead = 0;
-                return true;
-            };
-
-            deltaToAhead = delta;
+            @Nullable Long delta = getGapTo(other);
 
 /*            if (mine > theirs) return Math.min(delta, -1);
             if (mine < theirs) return Math.max(delta, 0);*/
 
-            return delta <= 0;
+            return delta != null && delta < 0;
         }
 
         public int getNextExpected() {

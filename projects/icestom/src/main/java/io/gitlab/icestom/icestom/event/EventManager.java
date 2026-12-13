@@ -212,19 +212,36 @@ public class EventManager {
         return stage instanceof LateJoinable joinable && joinable.joinLate(participant);
     }
 
+    public @Nullable EventStage addToEvent(IceStomEvent<EventParticipant> event, Player player) {
+        if (!(player instanceof EventParticipant participant) || findParticipatingStage(player) != null) return null;
+
+        @Nullable EventStage current = event.getCurrentStage();
+        if (current != null && joinLate(current, player)) return current;
+
+        return event.queueEntrant(participant) ? event : null;
+    }
+
     public void readyCheck(Player initiator, ParticipantStoreHolder stage) {
-        ReadyCheck existing = readyChecks.get(initiator.getUuid());
+        startReadyCheck(initiator.getUuid(), stage).open();
+    }
+
+    public ReadyCheck startReadyCheck(UUID initiator, ParticipantStoreHolder stage) {
+        ReadyCheck existing = readyChecks.get(initiator);
 
         if (existing == null) {
             List<UUID> drivers = stage.getParticipants().getParticipants().stream()
                     .map(participant -> participant.getCurrentPlayer().getUuid())
                     .toList();
 
-            existing = new ReadyCheck(initiator, drivers, () -> readyChecks.remove(initiator.getUuid()));
-            readyChecks.put(initiator.getUuid(), existing);
+            existing = new ReadyCheck(initiator, stage, drivers, () -> readyChecks.remove(initiator));
+            readyChecks.put(initiator, existing);
         }
 
-        existing.open();
+        return existing;
+    }
+
+    public @Nullable ReadyCheck getReadyCheck(ParticipantStoreHolder stage) {
+        return readyChecks.values().stream().filter(check -> check.getStage() == stage).findFirst().orElse(null);
     }
 
     public boolean endReadyCheck(Player initiator) {

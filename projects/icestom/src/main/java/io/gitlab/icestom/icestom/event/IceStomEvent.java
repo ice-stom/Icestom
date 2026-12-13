@@ -31,6 +31,8 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
 
     private final List<StageResults> results = new CopyOnWriteArrayList<>();
 
+    private final List<EventParticipant> pendingEntrants = new CopyOnWriteArrayList<>();
+
     protected final CompletableFuture<CompletableFuture<List<Result<EventParticipant>>>> futureResultsFuture = new CompletableFuture<>();
 
     public IceStomEvent(String name) {
@@ -105,7 +107,40 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
         return null;
     }
 
+    public boolean queueEntrant(EventParticipant participant) {
+        return !isQueued(participant.getUuid()) && pendingEntrants.add(participant);
+    }
+
+    public List<EventParticipant> getQueuedEntrants() {
+        return List.copyOf(pendingEntrants);
+    }
+
+    public boolean dequeueEntrant(UUID participant) {
+        return pendingEntrants.removeIf(pending -> pending.getUuid().equals(participant));
+    }
+
+    public boolean isQueued(UUID participant) {
+        return pendingEntrants.stream().anyMatch(pending -> pending.getUuid().equals(participant));
+    }
+
+    protected List<Result<EventParticipant>> withPendingEntrants(List<Result<EventParticipant>> results) {
+        if (pendingEntrants.isEmpty()) return results;
+
+        List<Result<EventParticipant>> merged = new ArrayList<>(results);
+
+        for (EventParticipant pending : List.copyOf(pendingEntrants)) {
+            pendingEntrants.remove(pending);
+
+            boolean entered = merged.stream().anyMatch(result -> result.getParticipant().getUuid().equals(pending.getUuid()));
+            if (!entered) merged.add(new Result<>(pending));
+        }
+
+        return merged;
+    }
+
     public CompletableFuture<List<Result<EventParticipant>>> beginStage(EventStage stage, List<Result<EventParticipant>> results) {
+        if (stage instanceof LateJoinable) results = withPendingEntrants(results);
+
         CompletableFuture<List<Result<EventParticipant>>> future = stage.begin(results)
                 .thenApply(finished -> {
                     if (stage.recordsResults()) recordResults(new StageResults(stage.getStageName(), finished, false));

@@ -27,6 +27,7 @@ import net.minestom.server.timer.TaskSchedule;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -36,6 +37,7 @@ public class ReadyCheck {
     private static final Sound PLING = Sound.sound(Key.key("block.note_block.pling"), Sound.Source.MASTER, 1f, 1f);
 
     private final UUID initiator;
+    private final ParticipantStoreHolder stage;
     private final Set<UUID> waiting;
     private final Runnable onEnd;
 
@@ -43,13 +45,14 @@ public class ReadyCheck {
     private final EventNode<Event> node = EventNode.all("ready-check");
     private final Task reminder;
 
-    public ReadyCheck(Player initiator, Collection<UUID> drivers, Runnable onEnd) {
-        this.initiator = initiator.getUuid();
+    public ReadyCheck(UUID initiator, ParticipantStoreHolder stage, Collection<UUID> drivers, Runnable onEnd) {
+        this.initiator = initiator;
+        this.stage = stage;
         this.waiting = new LinkedHashSet<>(drivers);
         this.onEnd = onEnd;
 
-        inventory = new Inventory(InventoryType.CHEST_6_ROW,
-                ((IceStomPlayer) initiator).translate(Component.translatable("event.ready_check.inventory_title")));
+        Component title = Component.translatable("event.ready_check.inventory_title");
+        inventory = new Inventory(InventoryType.CHEST_6_ROW, online(initiator) instanceof IceStomPlayer player ? player.translate(title) : title);
 
         node.addListener(PlayerStartSneakingEvent.class, event -> ready(event.getPlayer()));
         node.addListener(InventoryPreClickEvent.class, event -> {
@@ -63,6 +66,14 @@ public class ReadyCheck {
         });
 
         updateInventory();
+    }
+
+    public ParticipantStoreHolder getStage() {
+        return stage;
+    }
+
+    public List<UUID> getWaiting() {
+        return List.copyOf(waiting);
     }
 
     public void open() {

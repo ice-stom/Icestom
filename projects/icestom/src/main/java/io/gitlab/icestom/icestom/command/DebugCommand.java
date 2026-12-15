@@ -28,6 +28,8 @@ public class DebugCommand extends Command {
     public DebugCommand() {
         super("debug");
 
+        setCondition((sender, commandString) -> Permissions.has(sender, "icestom.command.debug"));
+
         addSubcommand(new LetMeOutCommand());
         addSubcommand(new ToGrid());
         addSubcommand(new EscapeGrid());

@@ -22,6 +22,8 @@ public class PanelCommand extends Command {
     public PanelCommand() {
         super("panel");
 
+        setCondition((sender, commandString) -> Permissions.has(sender, "icestom.command.panel"));
+
         setDefaultExecutor(this::execute);
     }
 

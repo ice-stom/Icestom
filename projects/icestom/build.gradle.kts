@@ -30,6 +30,7 @@ dependencies {
     implementation(project(":protocol"))
     implementation(project(":lua"))
     implementation(project(":tracklua"))
+    implementation(project(":polar"))
 
     implementation(libs.minestom)
     implementation("net.kyori:adventure-text-minimessage:4.25.0")

@@ -6,6 +6,9 @@ fastutil = "8.5.13"
 jline = "3.30.9"
 logback = "1.6.8"
 
+zstd = "1.5.7-7"
+javafmt = "0.3.0"
+
 [libraries]
 minestom = { module = "net.minestom:minestom", version.ref = "minestom" }
 polar = { module = "dev.hollowcube:polar", version = "dev" }
@@ -22,7 +25,12 @@ luau = { module = "dev.hollowcube:luau", version.ref = "luau" }
 luau-natives-linux-x64 = { module = "dev.hollowcube:luau-natives-linux-x64", version.ref = "luau" }
 luau-natives-windows-x64 = { module = "dev.hollowcube:luau-natives-windows-x64", version.ref = "luau" }
 
+zstd = { group = "com.github.luben", name = "zstd-jni", version.ref = "zstd" }
+
 [bundles]
 luau-natives = ["luau-natives-linux-x64", "luau-natives-windows-x64"]
 polar = ["polar", "fastutil"]
 jline = ["jline-terminal-jna", "jline-terminal-jansi", "jline-reader"]
+
+[plugins]
+javafmt = { id = "dev.javafmt.gradle", version.ref = "javafmt" }

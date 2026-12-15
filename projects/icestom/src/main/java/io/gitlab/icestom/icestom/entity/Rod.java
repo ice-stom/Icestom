@@ -22,7 +22,8 @@ public class Rod extends Entity {
 
         editEntityMeta(BlockDisplayMeta.class, meta -> {
             meta.setBlockState(Block.LIGHTNING_ROD);
-            meta.setTranslation(new Vec(-0.5, -0.5, -0.5));
+            meta.setTranslation(new Vec(-0.5, 1, 0.5));
+            meta.setLeftRotation(new float[]{1f, 0f, 0f, 0f});
         });
 
         Instance instance = boat.getInstance();

@@ -42,6 +42,7 @@ import net.minestom.server.inventory.PlayerInventory;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.server.common.PluginMessagePacket;
+import net.minestom.server.timer.TaskSchedule;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -219,7 +220,12 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
                 track.getSpawnLocation().asVec().asPos() // remove pitch/yaw
         );
 
-        leaderboard.setInstance(this, leaderboard_pos);
+        // jank
+        scheduler().scheduleTask(() -> {
+            leaderboard.setInstance(this, leaderboard_pos);
+
+            return TaskSchedule.stop();
+        }, TaskSchedule.tick(200));
     }
 
     @Override

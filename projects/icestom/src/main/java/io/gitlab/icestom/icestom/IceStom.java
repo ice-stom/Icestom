@@ -337,6 +337,8 @@ public class IceStom {
         commandManager.register(new PlayerCommand());
         commandManager.register(new SpectateCommand());
         commandManager.register(new TeleportCommand());
+        commandManager.register(new RodsCommand());
+        commandManager.register(new AnnounceCommand());
 
         InstanceManager instanceManager = MinecraftServer.getInstanceManager();
         instanceManager.registerInstance(spawnInstance);
@@ -385,7 +387,6 @@ public class IceStom {
         consoleThread.start();
 
         MinecraftServer.getSchedulerManager().buildShutdownTask(console::stop);
-//        MinecraftServer.getSchedulerManager().buildShutdownTask(spark::shutdown);
     }
 
     public void setSpawnProvider(Supplier<SpawnInstance> spawnProvider) {

@@ -13,6 +13,7 @@ import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventListener;
 import net.minestom.server.event.player.PlayerPacketEvent;
+import net.minestom.server.event.player.PlayerSpawnEvent;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.network.packet.client.play.ClientTeleportConfirmPacket;
@@ -39,8 +40,15 @@ public abstract class BoatInstance extends SharedInstance {
             Key.key("oak_boat")
     ));
 
+    public static final PreferenceKey<Boolean> RODS = IceStom.getInstance().getPreferenceRegistry().register(new PreferenceKey<>(
+            Key.key(IceStom.NAMESPACE, "rods"),
+            Boolean.class,
+            true
+    ));
+
     public BoatInstance(UUID uuid, InstanceContainer instanceContainer) {
         super(uuid, instanceContainer);
+        eventNode().addListener(PlayerSpawnEvent.class, e -> refreshRods());
     }
 
     public @Nullable Boat getBoat(Player player) {
@@ -64,7 +72,39 @@ public abstract class BoatInstance extends SharedInstance {
         return null;
     }
 
+    private void spawnRod(Player owner, Boat boat, Pos pos) {
+        Rod rod = new Rod(boat);
+        rod.setAutoViewable(false);
+        rods.put(boat, rod);
+
+        rod.setInstance(this, pos).thenRun(() -> {
+            if (!rod.isRemoved()) syncRod(owner, rod);
+        });
+    }
+
+    private void syncRod(Player owner, Rod rod) {
+        for (Player viewer : getPlayers()) {
+            if (viewer == owner) continue;
+
+            if (((IceStomPlayer) viewer).preference(RODS)) {
+                rod.addViewer(viewer);
+            } else {
+                rod.removeViewer(viewer);
+            }
+        }
+    }
+
+    public void refreshRods() {
+        boats.forEach((owner, boat) -> {
+            Rod rod = rods.get(boat);
+            if (rod != null && rod.getInstance() != null) syncRod(owner, rod);
+        });
+    }
+
     public Boat removeBoat(Player player, @NotNull Boat boat) {
+
+        Entity vehicle = player.getVehicle();
+        if (vehicle != null) vehicle.removePassenger(player);
 
         Rod rod = rods.remove(boat);
 
@@ -80,7 +120,11 @@ public abstract class BoatInstance extends SharedInstance {
             }
         }
 
-        boat.getPassengers().forEach(Entity::remove);
+        boat.getPassengers().forEach(entity -> {
+            if (!(entity instanceof Player)) {
+                entity.remove();
+            }
+        });
         boat.remove();
 
         boats.remove(player, boat);
@@ -116,10 +160,7 @@ public abstract class BoatInstance extends SharedInstance {
                         boat.addPassenger(player);
                         boat.addViewer(player);
 
-                        Rod rod = new Rod(boat);
-                        rod.setInstance(this);
-
-                        rods.put(boat, rod);
+                        spawnRod(player, boat, pos);
 
                         future.complete(boat);
                     })
@@ -133,8 +174,7 @@ public abstract class BoatInstance extends SharedInstance {
             boat.setInstance(this, pos);
             boat.addPassenger(player);
 
-            Rod rod = new Rod(boat);
-            rod.setInstance(this);
+            spawnRod(player, boat, pos);
         }
 
         player.teleport(pos.withPitch(player.getPosition().pitch()));

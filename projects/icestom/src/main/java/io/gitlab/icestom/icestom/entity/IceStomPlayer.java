@@ -9,6 +9,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerPluginMessageEvent;
@@ -19,6 +20,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
 
+import java.lang.ref.WeakReference;
 import java.util.*;
 
 public class IceStomPlayer extends Player implements EventParticipant {
@@ -32,6 +34,8 @@ public class IceStomPlayer extends Player implements EventParticipant {
 
     private final Set<String> seenPluginMessageChannels = new HashSet<>();
 
+    private WeakReference<Entity> spectatingTarget = null;
+
     public IceStomPlayer(@NotNull PlayerConnection playerConnection, GameProfile profile) {
         super(playerConnection, profile);
 
@@ -41,7 +45,27 @@ public class IceStomPlayer extends Player implements EventParticipant {
 
         eventNode().addListener(PlayerStartSneakingEvent.class, event -> {
             stopSpectating();
+            spectatingTarget = null;
         });
+    }
+
+    @Override
+    public void spectate(@NonNull Entity entity) {
+        super.spectate(entity);
+        spectatingTarget = new WeakReference<>(entity);
+    }
+
+    @Override
+    public void tick(long time) {
+        super.tick(time);
+
+        if (time % 20 == 0 && spectatingTarget != null) {
+            Entity target = spectatingTarget.get();
+
+            if (target != null) {
+                teleport(target.getPosition());
+            }
+        }
     }
 
     public boolean hasSeenPluginMessageChannel(String channel) {
@@ -80,9 +104,13 @@ public class IceStomPlayer extends Player implements EventParticipant {
         return (T) preferences.computeIfAbsent(key, PreferenceKey::defaultValue);
     }
 
-    public <T> void preference(PreferenceKey<T> key, @NotNull T value) {
+    public <T> T preference(PreferenceKey<T> key, @NotNull T value) {
         Objects.requireNonNull(value);
         preferences.put(key, value);
+
+        updateViewableRule();
+
+        return value;
     }
 
     public boolean hasPermission(String permission) {

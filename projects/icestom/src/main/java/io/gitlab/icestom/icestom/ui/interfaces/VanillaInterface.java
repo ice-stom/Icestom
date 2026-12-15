@@ -682,7 +682,25 @@ public class VanillaInterface implements InterfaceProvider {
             for (Player player : getWatching()) {
                 @Nullable QualifyingStage.Qualifier qualifier = instance.getQualifier(player.getUuid());
 
-                if (qualifier != null) player.sendActionBar(qualifyingActionBar(instance, qualifier, player));
+                if (qualifier != null) {
+                    player.sendActionBar(qualifyingActionBar(instance, qualifier, player));
+                } else {
+                    Optional<Player> nearest = instance.getPlayers()
+                            .stream()
+                            .filter(player1 -> instance.getParticipants().isPlayerActivelyParticipating(player1))
+                            .min(Comparator.comparingDouble(player1 -> player1.getPosition().distanceSquared(player.getPosition())));
+
+                    if (nearest.isPresent()) {
+                        @Nullable QualifyingStage.Qualifier nearest_quali = instance.getQualifier(nearest.get().getUuid());
+
+                        if (nearest_quali != null) {
+                            player.sendActionBar(Component.empty()
+                                    .append(nearest.get().getName())
+                                    .append(Component.text(" "))
+                                    .append(qualifyingActionBar(instance, nearest_quali, nearest.get())));
+                        }
+                    }
+                };
             }
         }
 
@@ -699,6 +717,8 @@ public class VanillaInterface implements InterfaceProvider {
 
             if (lapsRemaining != null) {
                 text.append(((IceStomPlayer) player).translate(Component.translatable("qualifying.actionbar.laps_remaining", Argument.numeric("laps", lapsRemaining))));
+            } else if (instance.getState() == QualifyingStage.QualifyingState.CHEQUERED_FLAG) {
+                text.append(Component.text("🏁"));
             } else {
                 long seconds = instance.getSessionTimer().getRemainingTicks() / 20;
                 text.append(Component.text(String.format("%d:%02d", seconds / 60, seconds % 60)));

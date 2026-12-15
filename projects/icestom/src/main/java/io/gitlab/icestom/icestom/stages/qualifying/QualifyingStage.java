@@ -160,6 +160,8 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     private void showChequeredFlag() {
         if (state != QualifyingState.RUNNING) return;
         state = QualifyingState.CHEQUERED_FLAG;
+
+        forEachAudience(audience -> audience.sendMessage(Component.translatable("message.qualifying.chequered_flag")));
     }
 
     private void endQualifying() {
@@ -252,9 +254,7 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
 
     @Override
     protected boolean isLockedIn(Player player) {
-        if (!participants.isPlayerActivelyParticipating(player)) return true;
-
-        return state == QualifyingState.COUNTDOWN || shouldTrackPlayer(player);
+        return participants.isPlayerActivelyParticipating(player);
     }
 
     @Override

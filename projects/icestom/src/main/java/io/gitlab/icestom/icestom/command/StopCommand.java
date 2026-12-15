@@ -11,6 +11,8 @@ public class StopCommand extends Command {
     public StopCommand() {
         super("stop");
 
+        setCondition((sender, commandString) -> Permissions.has(sender, "icestom.command.stop"));
+
         setDefaultExecutor((commandSender, _) -> {
             MinecraftServer.stopCleanly();
         });

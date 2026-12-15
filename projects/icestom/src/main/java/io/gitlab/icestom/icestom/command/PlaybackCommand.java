@@ -24,6 +24,8 @@ public final class PlaybackCommand extends Command {
     public PlaybackCommand() {
         super("playback");
 
+        setCondition((sender, commandString) -> Permissions.has(sender, "icestom.command.playback"));
+
         var filenameArg = ArgumentType.String("filename");
 
         // Dynamically provide file suggestions from the "recordings" directory

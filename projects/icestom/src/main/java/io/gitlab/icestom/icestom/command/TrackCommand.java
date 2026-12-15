@@ -28,6 +28,7 @@ public class TrackCommand extends Command {
         super("track", "t");
 
         addSubcommand(new TrackInfoCommand());
+        addSubcommand(new TimesCommand());
     }
 
     public class TrackInfoCommand extends Command {

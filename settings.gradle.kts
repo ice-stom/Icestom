@@ -7,8 +7,7 @@ val subprojects = listOf(
     "protocol",
     "tracklua",
     "lua",
-    "site",
-    "polar"
+    "site"
 )
 
 subprojects.forEach { name ->

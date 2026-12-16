@@ -1,23 +1,37 @@
 package io.gitlab.icestom.icestom.entity;
 
 import net.kyori.adventure.key.Key;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
-import net.minestom.server.event.player.PlayerEntityInteractEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.network.packet.client.play.ClientVehicleMovePacket;
 import net.minestom.server.network.packet.server.play.EntityHeadLookPacket;
 import net.minestom.server.network.packet.server.play.EntityRotationPacket;
 import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 public class Boat extends Entity {
 
+    private static final Logger log = LoggerFactory.getLogger(Boat.class);
     private final Map<Integer, Pos> lastSentView = new HashMap<>();
+
+    static {
+        MinecraftServer.getGlobalEventHandler().addListener(PlayerPacketEvent.class, event -> {
+            if (!(event.getPacket() instanceof ClientVehicleMovePacket packet)) return;
+
+            Player player = event.getPlayer();
+
+            if (player.getVehicle() instanceof Boat boat && boat.getPassengers().getFirst() == player) {
+                boat.refreshPosition(packet.position(), false, true);
+            }
+        });
+    }
 
     public Boat(Key type) {
         if (!type.namespace().equals(Key.MINECRAFT_NAMESPACE)) {
@@ -34,18 +48,6 @@ public class Boat extends Entity {
         super(entityType);
 
         hasPhysics = false;
-
-        eventNode().addListener(PlayerEntityInteractEvent.class, entityInteractEvent -> {
-            if (getPassengers().size() >= 2) return;
-
-            addPassenger(entityInteractEvent.getPlayer());
-        });
-
-        eventNode().addListener(PlayerPacketEvent.class, event -> {
-            if (event.getPacket() instanceof ClientVehicleMovePacket clientVehicleMovePacket) {
-                teleport(clientVehicleMovePacket.position());
-            }
-        });
     }
 
     @Override
@@ -53,6 +55,15 @@ public class Boat extends Entity {
     public void updateNewViewer(@NotNull Player player) {
         super.updateNewViewer(player);
         player.sendPacket(this.getPassengersPacket());
+    }
+
+    @Override
+    public void remove() {
+        getPassengers().forEach(this::removePassenger);
+
+        sendPacketToViewers(this.getPassengersPacket());
+
+        super.remove();
     }
 
     @Override

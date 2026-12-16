@@ -1,22 +1,21 @@
 package io.gitlab.icestom.icestom.instance;
 
 import io.gitlab.icestom.icestom.IceStom;
+import io.gitlab.icestom.icestom.database.preference.PlayerPreferenceUpdatedEvent;
 import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import net.kyori.adventure.key.Key;
 import net.minestom.server.coordinate.Pos;
-import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventListener;
+import net.minestom.server.event.player.PlayerDisconnectEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.network.packet.client.play.ClientTeleportConfirmPacket;
-import net.minestom.server.registry.RegistryKey;
-import net.minestom.server.world.DimensionType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -25,12 +24,17 @@ import org.slf4j.LoggerFactory;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 
 public abstract class BoatInstance extends SharedInstance {
 
     private static final Logger log = LoggerFactory.getLogger(BoatInstance.class);
+
     private final Map<Player, Boat> boats = new HashMap<>();
+    private final WeakHashMap<Boat, Player> boat_lookups = new WeakHashMap<>();
+
+    private final WeakHashMap<Player, Boolean> lonely_override = new WeakHashMap<>();
 
     public static final PreferenceKey<Key> BOAT_TYPE = IceStom.getInstance().getPreferenceRegistry().register(new PreferenceKey<>(
             Key.key(IceStom.NAMESPACE, "boat_type"),
@@ -38,8 +42,55 @@ public abstract class BoatInstance extends SharedInstance {
             Key.key("oak_boat")
     ));
 
+    public static final PreferenceKey<Boolean> LONELY = IceStom.getInstance().getPreferenceRegistry().register(new PreferenceKey<>(
+            Key.key(IceStom.NAMESPACE, "lonely"),
+            Boolean.class,
+            false
+    ));
+
     public BoatInstance(UUID uuid, InstanceContainer instanceContainer) {
         super(uuid, instanceContainer);
+
+        eventNode().addListener(PlayerDisconnectEvent.class, event -> removeBoat(event.getPlayer()));
+
+        eventNode().addListener(PlayerPreferenceUpdatedEvent.class, event -> {
+            if (event.getKey() != LONELY) return;
+
+            _internalUpdateLonely(event.getPlayer());
+        });
+    }
+
+    protected void unlockLonely(Player player) {
+        lonely_override.remove(player);
+    }
+
+    protected void lockLonely(Player player, boolean lonely) {
+        lonely_override.put(player, lonely);
+    }
+
+    protected @Nullable Boolean isLonelyLocked(Player player) {
+        return lonely_override.get(player);
+    }
+
+    private boolean _internalIsLonely(Player player) {
+        Boolean override = lonely_override.get(player);
+
+        if (override != null) return override;
+
+        return ((IceStomPlayer) player).preference(LONELY);
+    }
+
+    private void _internalUpdateLonely(Player player) {
+        boolean lonely = _internalIsLonely(player);
+
+        player.updateViewerRule(lonely ? entity -> !isSomeoneElses(player, entity) : null);
+    }
+
+    private boolean isSomeoneElses(Player viewer, Entity entity) {
+        if (entity instanceof Player) return entity != viewer;
+        if (entity instanceof Boat boat) return boat != getBoat(viewer);
+
+        return false;
     }
 
     public @Nullable Boat getBoat(Player player) {
@@ -49,35 +100,20 @@ public abstract class BoatInstance extends SharedInstance {
     public @Nullable Boat removeBoat(Player player) {
         @Nullable Boat boat = boats.remove(player);
 
-        if (boat != null) {
-            Pos position = player.getPosition();
-
-            Boat boat1 = removeBoat(player, boat);
-
-            player.teleport(position.withY(Math.ceil(position.y())).withDirection(position.direction()));
-            player.setVelocity(Vec.ZERO);
-
-            return boat1;
-        }
+        if (boat != null) return removeBoat(boat);
 
         return null;
     }
 
-    public Boat removeBoat(Player player, @NotNull Boat boat) {
+    public Boat removeBoat(@NotNull Boat boat) {
         if (boat.getVehicle() instanceof GridBoatHolder gridBoatHolder) {
             gridBoatHolder.remove();
         }
 
-        for (Entity passenger : boat.getPassengers()) {
-            if (passenger instanceof Player) {
-                boat.removePassenger(passenger);
-            }
-        }
-
-        boat.getPassengers().forEach(Entity::remove);
         boat.remove();
 
-        boats.remove(player, boat);
+        Player owner = boat_lookups.remove(boat);
+        if (owner != null) boats.remove(owner, boat);
 
         return boat;
     }
@@ -85,6 +121,8 @@ public abstract class BoatInstance extends SharedInstance {
     @SuppressWarnings("UnstableApiUsage")
     public CompletableFuture<Boat> createBoat(Player player, Pos pos) {
         removeBoat(player);
+
+        _internalUpdateLonely(player);
 
         Key key = ((IceStomPlayer) player).preference(BOAT_TYPE);
 

@@ -1,9 +1,10 @@
 [versions]
 luau = "1.2.1"
 openboatutils = "0.0.7"
-minestom = "2026.01.08-1.21.11"
+minestom = "2026.12.08a-26.4"
 fastutil = "8.5.13"
 jline = "3.30.9"
+polar = "1.17.0"
 logback = "1.6.8"
 
 zstd = "1.5.7-7"
@@ -11,7 +12,7 @@ javafmt = "0.3.0"
 
 [libraries]
 minestom = { module = "net.minestom:minestom", version.ref = "minestom" }
-polar = { module = "dev.hollowcube:polar", version = "dev" }
+polar = { module = "dev.hollowcube:polar", version.ref = "polar" }
 fastutil = { module = "it.unimi.dsi:fastutil", version.ref = "fastutil" }
 openboatutils-protocol = { module = "io.github.openboatutils:Protocol", version.ref = "openboatutils" }
 

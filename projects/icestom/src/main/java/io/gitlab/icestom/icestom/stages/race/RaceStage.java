@@ -34,7 +34,7 @@ import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.item.ItemDropEvent;
-import net.minestom.server.event.player.PlayerStartSneakingEvent;
+import net.minestom.server.event.player.PlayerInputEvent;
 import net.minestom.server.event.player.PlayerUseItemEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -94,7 +94,9 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             if (event.getItemStack() == RESET_ITEM) resetToLastCheckpoint(event.getPlayer());
         });
 
-        eventNode().addListener(PlayerStartSneakingEvent.class, event -> {
+        eventNode().addListener(PlayerInputEvent.class, event -> {
+            if (!event.hasPressedShiftKey()) return;
+
             Player player = event.getPlayer();
 
             if (!(player.getVehicle() instanceof Boat)) return;

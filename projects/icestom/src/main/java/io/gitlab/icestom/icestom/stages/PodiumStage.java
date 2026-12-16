@@ -59,9 +59,9 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
 
                 Snowball snowball = new Snowball(player, player.getPosition().direction().mul(40), pos -> {
                     sendGroupedPacket(new ParticlePacket(
-                            Particle.ITEM_SNOWBALL,
-                            true,
-                            true,
+                            Particle.SNOWFLAKE,
+                            false,
+                            false,
                             pos,
                             Vec.ONE.mul(0.5),
                             1f,

@@ -34,6 +34,8 @@ public class TimesCommand extends Command {
     public TimesCommand() {
         super("times");
 
+        setCondition(Permissions.require("icestom.command.times", true));
+
         var trackArgument = ArgumentType.String("track")
                 .setSuggestionCallback(this::suggestionCallback);
         var pageArgument = ArgumentType.Integer("page").min(1);

@@ -55,7 +55,7 @@ public class EventCommand extends Command {
         public EventRunCommand() {
             super("run");
 
-            setCondition(Permissions.require(Permissions.EVENT_RUN));
+            setCondition(Permissions.require("icestom.event.run", false));
 
             var fileArgument = ArgumentType.String("file")
                     .setSuggestionCallback(EventCommand::suggestDefinitions);
@@ -161,7 +161,7 @@ public class EventCommand extends Command {
         public EventStageCommand() {
             super("stage");
 
-            setCondition(Permissions.require(Permissions.EVENT_STAGE));
+            setCondition(Permissions.require("icestom.event.stage", false));
 
             eventArgument = ArgumentType.String("event")
                     .setSuggestionCallback(EventCommand::suggestActiveEvents);
@@ -399,7 +399,7 @@ public class EventCommand extends Command {
         public EventGridCommand() {
             super("grid");
 
-            setCondition(Permissions.require(Permissions.EVENT_GRID));
+            setCondition(Permissions.require("icestom.event.grid", false));
 
             var eventArgument = ArgumentType.String("event")
                     .setSuggestionCallback(EventCommand::suggestActiveEvents);
@@ -468,7 +468,7 @@ public class EventCommand extends Command {
             }, definitionArgument);
 
             addSyntax((sender, context) -> {
-                if (!Permissions.has(sender, Permissions.EVENT_SIGNUPS)) {
+                if (!Permissions.has2(sender, "icestom.event.sign_others", false)) {
                     sender.sendMessage(Component.translatable("command.event.not_allowed"));
                     return;
                 }
@@ -496,7 +496,7 @@ public class EventCommand extends Command {
                 return;
             }
 
-            boolean staff = Permissions.has(sender, Permissions.EVENT_SIGNUPS);
+            boolean staff = Permissions.has2(sender, "icestom.event.sign_others", false);
 
             Signups.Outcome outcome = events.editSignups(definition, sheet -> reserve
                     ? sheet.toggleReserve(player.getUuid(), forSomeoneElse)
@@ -515,6 +515,8 @@ public class EventCommand extends Command {
 
         public EventSignupsCommand() {
             super("signups");
+
+            setCondition(Permissions.require("icestom.event.signups", false));
 
             var definitionArgument = ArgumentType.String("definition")
                     .setSuggestionCallback(EventCommand::suggestDefinitions);
@@ -547,7 +549,7 @@ public class EventCommand extends Command {
             }, definitionArgument);
 
             addSyntax((sender, context) -> {
-                if (!Permissions.has(sender, Permissions.EVENT_SIGNUPS)) {
+                if (!Permissions.has2(sender, "icestom.event.signups", false)) {
                     sender.sendMessage(Component.translatable("command.event.not_allowed"));
                     return;
                 }
@@ -597,7 +599,7 @@ public class EventCommand extends Command {
         public EventGhostCommand(String name, boolean ghost) {
             super(name);
 
-            setCondition(Permissions.require(Permissions.EVENT_GHOST));
+            setCondition(Permissions.require("icestom.event.ghost", false));
 
             var playerArgument = ArgumentType.Word("player");
 
@@ -632,6 +634,8 @@ public class EventCommand extends Command {
     public static class EventQuitCommand extends Command {
         public EventQuitCommand() {
             super("quit");
+
+            setCondition(Permissions.require("icestom.event.quit", true));
 
             setDefaultExecutor((sender, _) -> {
                 if (!(sender instanceof Player player)) {

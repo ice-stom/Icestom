@@ -22,7 +22,7 @@ import java.util.stream.Stream;
 
 public class PluginManager implements EventHandler<Event> {
 
-    private static final int API_VERSION = 1;
+    private static final int API_VERSION = 2;
     private static final Logger log = LoggerFactory.getLogger(PluginManager.class);
 
     private final Path pluginFolder;

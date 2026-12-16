@@ -19,6 +19,8 @@ import io.gitlab.icestom.icestom.instance.DefaultSpawnInstance;
 import io.gitlab.icestom.icestom.instance.SpawnInstance;
 import io.gitlab.icestom.icestom.intergrations.IceStomModManager;
 import io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager;
+import io.gitlab.icestom.icestom.permission.PermissionHandler;
+import io.gitlab.icestom.icestom.permission.TriState;
 import io.gitlab.icestom.icestom.plugins.PluginManager;
 import io.gitlab.icestom.icestom.stages.qualifying.QualifyingStage;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
@@ -56,7 +58,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -92,13 +93,11 @@ public class IceStom {
     private Supplier<SpawnInstance> spawnProvider = DefaultSpawnInstance::new;
 
     private Function<Key, Boat> boatProvider = Boat::new;
-    private BiPredicate<UUID, String> permissionHandler = (uuid, string) -> false;
+    private PermissionHandler permissionProvider = (uuid, string) -> TriState.UNSET;
 
     private final TimetrialDatabase timetrialDatabase;
 
     private final PerfHud perfHud = new PerfHud();
-
-//    private final SparkMinestom spark;
 
     private PanelServer panelServer;
 
@@ -143,11 +142,6 @@ public class IceStom {
         };
 
         minecraftServer = MinecraftServer.init(auth);
-
-//        spark = SparkMinestom.builder(Path.of("spark"))
-//                .commands(true)
-//                .permissionHandler((_, _) -> true)
-//                .enable();
 
         MinecraftServer.setCompressionThreshold(config.minestom.compression_threshold);
         MinecraftServer.setBrandName(String.format("IceStom (%s)", MinecraftServer.getBrandName()));
@@ -269,7 +263,7 @@ public class IceStom {
 
             interfaceHolder.startWatching(player);
 
-            if (!player.hasPermission("icestom.perfhud") && System.getProperty("icestom.dev") == null) return;
+            if (!player.hasPermission("icestom.perfhud").explicitlyAllowed() && System.getProperty("icestom.dev") == null) return;
 
             perfHud.addViewer(player);
         });
@@ -319,8 +313,6 @@ public class IceStom {
     public void startStandard() {
         CommandManager commandManager = MinecraftServer.getCommandManager();
         commandManager.register(new BoatCommand());
-        commandManager.register(new ChangeBoatCommand());
-        commandManager.register(new LonelyCommand());
         commandManager.register(new TimeTrialCommand());
         commandManager.register(new SettingCommand());
         commandManager.register(new TrackCommand());
@@ -330,7 +322,6 @@ public class IceStom {
         commandManager.register(new ResetCommand());
         commandManager.register(new GamemodeCommand());
         commandManager.register(new PanelCommand());
-        commandManager.register(new PlaybackCommand());
 
         InstanceManager instanceManager = MinecraftServer.getInstanceManager();
         instanceManager.registerInstance(spawnInstance);
@@ -379,7 +370,6 @@ public class IceStom {
         consoleThread.start();
 
         MinecraftServer.getSchedulerManager().buildShutdownTask(console::stop);
-//        MinecraftServer.getSchedulerManager().buildShutdownTask(spark::shutdown);
     }
 
     public void setSpawnProvider(Supplier<SpawnInstance> spawnProvider) {
@@ -390,12 +380,12 @@ public class IceStom {
         this.boatProvider = boatProvider;
     }
 
-    public void setPermissionHandler(BiPredicate<UUID, String> permissionHandler) {
-        this.permissionHandler = permissionHandler;
+    public void setPermissionProvider(PermissionHandler permissionHandler) {
+        this.permissionProvider = permissionHandler;
     }
 
-    public BiPredicate<UUID, String> getPermissionHandler() {
-        return permissionHandler;
+    public PermissionHandler getPermissionProvider() {
+        return permissionProvider;
     }
 
     public Function<Key, Boat> getBoatProvider() { return boatProvider; }

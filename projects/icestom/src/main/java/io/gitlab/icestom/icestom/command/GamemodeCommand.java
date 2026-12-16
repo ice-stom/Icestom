@@ -15,6 +15,8 @@ public class GamemodeCommand extends Command {
     public GamemodeCommand() {
         super("gamemode");
 
+        setCondition(Permissions.require("icestom.event", true));
+
         var gamemode = ArgumentType.String("gamemode");
 
         setDefaultExecutor((commandSender, context) -> {

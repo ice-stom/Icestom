@@ -40,6 +40,8 @@ public class TimeTrialCommand extends Command {
     public TimeTrialCommand() {
         super("timetrial", "tt");
 
+        setCondition(Permissions.require("icestom.command.timetrial", true));
+
         var trackArgument = ArgumentType.String("track")
                 .setSuggestionCallback(this::suggestionCallback);
 
@@ -124,7 +126,7 @@ public class TimeTrialCommand extends Command {
     }
 
     public static @NotNull TrackFilter.Result checkFilter(String track_id, CommandSender commandSender) {
-        if (!(commandSender instanceof IceStomPlayer player) || player.hasPermission(PERMISSION_BYPASS_FILTER)) {
+        if (!(commandSender instanceof IceStomPlayer player) || player.hasPermission(PERMISSION_BYPASS_FILTER).explicitlyAllowed()) {
             return TrackFilter.Result.ALLOW;
         }
         return trackFilter.apply(track_id, player);

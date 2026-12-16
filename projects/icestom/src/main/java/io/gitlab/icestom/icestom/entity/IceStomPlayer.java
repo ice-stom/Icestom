@@ -1,12 +1,15 @@
 package io.gitlab.icestom.icestom.entity;
 
 import io.gitlab.icestom.icestom.IceStom;
+import io.gitlab.icestom.icestom.database.preference.PlayerPreferenceUpdatedEvent;
 import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.ui.theme.Themes;
 import io.gitlab.icestom.icestom.ui.translation.TranslationManager;
+import io.gitlab.icestom.icestom.permission.TriState;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerPluginMessageEvent;
 import net.minestom.server.network.player.GameProfile;
@@ -49,13 +52,25 @@ public class IceStomPlayer extends Player implements EventParticipant {
         return (T) preferences.computeIfAbsent(key, PreferenceKey::defaultValue);
     }
 
-    public <T> void preference(PreferenceKey<T> key, @NotNull T value) {
+    @SuppressWarnings("unchecked")
+    public <T> T preference(PreferenceKey<T> key, @NotNull T value) {
         Objects.requireNonNull(value);
-        preferences.put(key, value);
+        T old = (T) preferences.put(key, value);
+
+        if (old == null) old = key.defaultValue();
+
+        MinecraftServer.getGlobalEventHandler().call(new PlayerPreferenceUpdatedEvent<>(
+                this,
+                key,
+                old,
+                value
+        ));
+
+        return value;
     }
 
-    public boolean hasPermission(String permission) {
-        return IceStom.getInstance().getPermissionHandler().test(getUuid(), permission);
+    public TriState hasPermission(String node) {
+        return IceStom.getInstance().getPermissionProvider().query(getUuid(), node);
     }
 
     public void setOpenBoatUtilsVersion(@Nullable Integer openBoatUtilsVersion) { this.openBoatUtilsVersion = openBoatUtilsVersion; }

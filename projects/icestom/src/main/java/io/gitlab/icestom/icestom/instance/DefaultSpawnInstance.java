@@ -16,7 +16,9 @@ import net.minestom.server.entity.metadata.display.AbstractDisplayMeta;
 import net.minestom.server.entity.metadata.display.TextDisplayMeta;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.LightingChunk;
+import net.minestom.server.registry.RegistryKey;
 import net.minestom.server.world.DimensionType;
+import net.minestom.server.world.clock.WorldClock;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,7 +36,7 @@ public class DefaultSpawnInstance extends InstanceContainer implements SpawnInst
     public DefaultSpawnInstance() {
         super(UUID.randomUUID(), DimensionType.OVERWORLD, Key.key(IceStom.NAMESPACE, "spawn"));
 
-        setTimeRate(0);
+        clock(WorldClock.OVERWORLD).pause();
         setTime(6000);
 
         PolarLoader polarLoader = null;

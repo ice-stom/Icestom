@@ -10,6 +10,8 @@ public class BoatCommand extends Command {
     public BoatCommand() {
         super("boat", "b");
 
+        setCondition(Permissions.require("icestom.command.boat", true));
+
         setDefaultExecutor((commandSender, _) -> {
             if (!(commandSender instanceof Player player)) return;
             if (player.getVehicle() instanceof Boat) return;

@@ -17,6 +17,8 @@ public class SpawnCommand extends Command {
     public SpawnCommand() {
         super("spawn");
 
+        setCondition(Permissions.require("icestom.command.settings", true));
+
         setDefaultExecutor((commandSender, commandContext) -> {
             if (!(commandSender instanceof Player player)) {
                 commandSender.sendMessage(Component.translatable("command.generic.must_be_player"));

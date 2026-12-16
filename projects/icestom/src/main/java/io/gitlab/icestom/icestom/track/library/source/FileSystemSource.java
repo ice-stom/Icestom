@@ -8,7 +8,6 @@ import io.gitlab.icestom.stomtrack.TrackFile;
 import io.gitlab.icestom.stomtrack.TrackLoader;
 import io.gitlab.icestom.tracklua.LuaFileSystem;
 import net.hollowcube.polar.PolarDataConverter;
-import net.hollowcube.polar.PolarLoadHandle;
 import net.hollowcube.polar.PolarLoader;
 import net.hollowcube.polar.PolarWorldAccess;
 import net.kyori.adventure.nbt.BinaryTag;
@@ -24,7 +23,6 @@ import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.net.URI;
 import java.nio.channels.Channels;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CancellationException;
@@ -231,7 +229,7 @@ public class FileSystemSource extends TrackSource {
 
         private final Object lock = new Object();
         private boolean cancelled;
-        private @Nullable PolarLoadHandle handle;
+        private @Nullable CompletableFuture<Void> handle;
 
         public PolarTrackLoad(VirtualTrackInstance map, Track track, InputStream inputStream, long bytes) {
             instanceContainer = map;
@@ -250,11 +248,11 @@ public class FileSystemSource extends TrackSource {
         private void load() {
             Throwable failure = null;
             try (var channel = Channels.newChannel(inputStream)) {
-                final PolarLoadHandle started;
+                final CompletableFuture<Void> started;
                 synchronized (lock) {
                     if (cancelled) return;
 
-                    started = PolarLoader.streamLoadCancellable(
+                    started = PolarLoader.streamLoad(
                             instanceContainer,
                             channel,
                             bytes,
@@ -284,7 +282,7 @@ public class FileSystemSource extends TrackSource {
                     handle = started;
                 }
 
-                started.future().join();
+                started.join();
             } catch (Throwable t) {
                 failure = t instanceof CompletionException && t.getCause() != null ? t.getCause() : t;
             }
@@ -296,7 +294,7 @@ public class FileSystemSource extends TrackSource {
 
         @Override
         public void cancel() {
-            final PolarLoadHandle running;
+            final CompletableFuture<Void> running;
             synchronized (lock) {
                 if (cancelled) return;
                 cancelled = true;
@@ -304,7 +302,7 @@ public class FileSystemSource extends TrackSource {
             }
 
             if (running != null) {
-                running.cancel();
+                running.cancel(true);
             } else {
                 try {
                     fullyLoaded.cancel(true);

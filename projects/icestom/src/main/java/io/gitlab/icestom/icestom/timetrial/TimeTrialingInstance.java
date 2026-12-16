@@ -3,9 +3,7 @@ package io.gitlab.icestom.icestom.timetrial;
 import com.google.protobuf.ByteString;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.command.BoatCommand;
-import io.gitlab.icestom.icestom.command.LonelyCommand;
 import io.gitlab.icestom.icestom.database.TimetrialDatabase;
-import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import io.gitlab.icestom.icestom.entity.TimetrialLeaderboard;
@@ -31,12 +29,11 @@ import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
-import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerGameModeRequestEvent;
-import net.minestom.server.event.player.PlayerStartSneakingEvent;
+import net.minestom.server.event.player.PlayerInputEvent;
 import net.minestom.server.event.player.PlayerUseItemEvent;
 import net.minestom.server.inventory.PlayerInventory;
 import net.minestom.server.item.ItemStack;
@@ -62,12 +59,6 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     private static final Logger log = LoggerFactory.getLogger(TimeTrialingInstance.class);
 
     private static final Key MOD_FEATURE_TIMETRIAL = Key.key(IceStom.NAMESPACE, "timetrial");
-
-    public static final PreferenceKey<Boolean> LONELY = IceStom.getInstance().getPreferenceRegistry().register(new PreferenceKey<>(
-            Key.key(IceStom.NAMESPACE, "lonely"),
-            Boolean.class,
-            false
-    ));
 
     private static final ByteString linefoldEmpty;
 
@@ -111,7 +102,9 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     public TimeTrialingInstance(TrackLibrary.Ticket ticket, Track track) {
         super(ticket, track);
 
-        eventNode().addListener(PlayerStartSneakingEvent.class, event -> {
+        eventNode().addListener(PlayerInputEvent.class, event -> {
+            if (!event.hasPressedShiftKey()) return;
+
             final Player player = event.getPlayer();
 
             endTimeTrial(player.getUuid());
@@ -132,7 +125,7 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
         });
 
         eventNode().addListener(PlayerUseItemEvent.class, event -> {
-            final Player player = event.getPlayer();
+            final IceStomPlayer player = (IceStomPlayer) event.getPlayer();
             final ItemStack itemStack = event.getItemStack();
 
             if (itemStack == RESET_ITEM) {
@@ -150,12 +143,19 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
             } else if (itemStack == SPAWN_ITEM) {
                 teleportToSpawn(player);
             } else if (itemStack == SHOW_PLAYERS_ITEM || itemStack == HIDE_PLAYERS_ITEM) {
-                LonelyCommand.toggleLonely(player);
+                boolean current = player.preference(LONELY);
+                boolean now = player.preference(LONELY, !current);
+
+                if (now) {
+                    player.sendMessage(Component.translatable("preference.lonely.enabled"));
+                } else {
+                    player.sendMessage(Component.translatable("preference.lonely.disabled"));
+                }
             }
         });
 
         eventNode().addListener(ItemDropEvent.class, event -> {
-            final Player player = event.getPlayer();
+            final IceStomPlayer player = (IceStomPlayer) event.getPlayer();
             final ItemStack itemStack = event.getItemStack();
 
             event.setCancelled(true);
@@ -182,7 +182,14 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
             } else if (itemStack == SPAWN_ITEM) {
                 teleportToSpawn(player);
             } else if (itemStack == SHOW_PLAYERS_ITEM || itemStack == HIDE_PLAYERS_ITEM) {
-                LonelyCommand.toggleLonely(player);
+                boolean current = player.preference(LONELY);
+                boolean now = player.preference(LONELY, !current);
+
+                if (now) {
+                    player.sendMessage(Component.translatable("preference.lonely.enabled"));
+                } else {
+                    player.sendMessage(Component.translatable("preference.lonely.disabled"));
+                }
             }
         });
 
@@ -441,22 +448,6 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
             inventory.setItemStack(0, RESET_ITEM);
             inventory.setItemStack(2, PRACTICE_ITEM);
         }
-
-        updateLonely(player);
-    }
-
-    public void updateLonely(Player player) {
-        boolean lonely = ((IceStomPlayer) player).preference(LONELY);
-
-        player.getInventory().setItemStack(7, lonely ? HIDE_PLAYERS_ITEM : SHOW_PLAYERS_ITEM);
-        player.updateViewerRule(lonely ? entity -> !isSomeoneElses(player, entity) : null);
-    }
-
-    private boolean isSomeoneElses(Player viewer, Entity entity) {
-        if (entity instanceof Player) return entity != viewer;
-        if (entity instanceof Boat boat) return boat != getBoat(viewer);
-
-        return false;
     }
 
     public @Nullable TimedLap getTimedLap(UUID player) {

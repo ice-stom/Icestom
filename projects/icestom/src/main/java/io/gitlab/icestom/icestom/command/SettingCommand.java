@@ -2,7 +2,9 @@ package io.gitlab.icestom.icestom.command;
 
 import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
+import io.gitlab.icestom.icestom.instance.BoatInstance;
 import io.gitlab.icestom.icestom.instance.TrackInstance;
+import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -19,6 +21,8 @@ public class SettingCommand extends Command {
 
     public SettingCommand() {
         super("settings", "s");
+
+        setCondition(Permissions.require("icestom.command.settings", true));
 
         addSubcommand(new SetSettingSubcommand<>(TrackInstance.BOAT_TYPE, List.of(
                 Key.key("oak_boat"),
@@ -44,6 +48,11 @@ public class SettingCommand extends Command {
                 Key.key("poplar_chest_boat"),
                 Key.key("bamboo_chest_raft")
         ), Key::key));
+
+        addSubcommand(new SetSettingSubcommand<>(BoatInstance.LONELY, List.of(
+                true,
+                false
+        ), Boolean::parseBoolean));
     }
     public static class SetSettingSubcommand<T> extends Command {
         public SetSettingSubcommand(PreferenceKey<T> key, List<T> options, Function<String, T> convert) {
@@ -60,7 +69,7 @@ public class SettingCommand extends Command {
                                 .limit(20)
                                 .forEach(str -> suggestion.addEntry(
                                         new SuggestionEntry(
-                                                str.split(":")[1],
+                                                Arrays.stream(str.split(":")).toList().getLast(),
                                                 Component.text(str, NamedTextColor.GOLD)
                                         )
                                 ));
@@ -98,7 +107,7 @@ public class SettingCommand extends Command {
 
                 player.preference(key);
 
-                sender.sendMessage(Component.translatable("command.setting.set",
+                sender.sendMessage(Component.translatable("command.setting.get",
                         Argument.string("key", key.key().toString()),
                         Argument.string("value", player.preference(key).toString())
                 ));

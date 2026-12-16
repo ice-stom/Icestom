@@ -10,6 +10,8 @@ public class ResetCommand extends Command {
     public ResetCommand() {
         super("reset");
 
+        setCondition(Permissions.require("icestom.command.reset", true));
+
         setDefaultExecutor((commandSender, commandContext) -> {
             if (!(commandSender instanceof Player player)) {
                 commandSender.sendMessage(Component.translatable("command.generic.must_be_player"));

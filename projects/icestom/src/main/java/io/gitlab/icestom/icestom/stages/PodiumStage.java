@@ -19,6 +19,7 @@ import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerUseItemEvent;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
@@ -214,6 +215,11 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
         }
 
         return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new PodiumStage(name, ticket, track));
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        return this;
     }
 
     public enum PodiumState {

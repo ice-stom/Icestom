@@ -40,6 +40,7 @@ import net.minestom.server.event.instance.InstanceRegisterEvent;
 import net.minestom.server.event.player.PlayerBlockBreakEvent;
 import net.minestom.server.event.player.PlayerBlockPlaceEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.instance.LightingChunk;
 import net.minestom.server.network.packet.client.play.ClientVehicleMovePacket;
 import net.minestom.server.network.packet.server.common.PluginMessagePacket;
@@ -57,7 +58,7 @@ import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.write
 import static io.gitlab.icestom.icestom.util.DisplayEntityConverter.*;
 
 @SuppressWarnings("UnstableApiUsage")
-public abstract class TrackInstance extends BoatInstance implements SpawnLocation {
+public abstract class TrackInstance extends BoatInstance implements Spawn {
 
     private static final Logger log = LoggerFactory.getLogger(TrackInstance.class);
 
@@ -173,13 +174,12 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
 
     @Override
     public void resetPlayer(Player player) {
-        SpawnLocation.super.resetPlayer(player);
+        Spawn.super.resetPlayer(player);
 
         if (!track.getOpenBoatUtilsPackets().isEmpty()) {
             if (((IceStomPlayer) player).getOpenBoatUtilsVersion() == null) {
                 MinecraftServer.getGlobalEventHandler().call(new GenericErrorMessageEvent(player, Component.translatable("message.timetrial.requires_open_boat_utils")));
-                drop(player);
-                IceStom.getInstance().getSpawnInstance().consume(player);
+                player.setInstance((Instance) IceStom.getInstance().getSpawnInstance());
             } else {
                 try {
                     List<OBUSettingsPacket> packets = new ArrayList<>();
@@ -195,11 +195,12 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
     }
 
     @Override
-    public void consume(Player player) {
-        SpawnLocation.super.consume(player);
+    public void acceptTransfer(Player player) {
+        Spawn.super.acceptTransfer(player);
 
         if (((IceStomPlayer) player).supportsModFeature(MOD_FEATURE_TRACK.toString(), 1)) {
             try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+                // TODO: do this once?
                 TrackLoader.saveTrack(outputStream, new MutableTrackFile(track.getSource()));
 
                 player.sendPacket(new PluginMessagePacket(
@@ -219,7 +220,8 @@ public abstract class TrackInstance extends BoatInstance implements SpawnLocatio
     }
 
     @Override
-    public void drop(Player player) {
+    public void release(Player player) {
+        super.release(player);
         removeBoat(player);
         try {
             player.sendPacket(writePacket(new OBUContextPacket.Reset()));

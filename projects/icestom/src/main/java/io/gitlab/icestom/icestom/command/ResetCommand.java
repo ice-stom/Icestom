@@ -1,5 +1,6 @@
 package io.gitlab.icestom.icestom.command;
 
+import io.gitlab.icestom.icestom.command.helper.Permissions;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
 import net.kyori.adventure.text.Component;

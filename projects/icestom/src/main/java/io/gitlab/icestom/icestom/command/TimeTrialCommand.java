@@ -1,8 +1,10 @@
 package io.gitlab.icestom.icestom.command;
 
 import io.gitlab.icestom.icestom.IceStom;
+import io.gitlab.icestom.icestom.command.helper.FuzzyFinder;
+import io.gitlab.icestom.icestom.command.helper.Permissions;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
-import io.gitlab.icestom.icestom.instance.PlayerHolder;
+import io.gitlab.icestom.icestom.instance.Transferable;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialManager;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
@@ -96,33 +98,26 @@ public class TimeTrialCommand extends Command {
                                 Argument.string("time", String.format("%.2f", 1e-6 * (loadEnd - loadStart)))));
                     }
 
-                    if (player.getInstance() instanceof PlayerHolder holder) {
-                        holder.drop(player);
-                    }
-
-                    instance.consume(player);
+                    player.setInstance(instance);
                 });
             });
         }, trackArgument);
     }
 
     private void suggestionCallback(CommandSender commandSender, CommandContext commandContext, Suggestion suggestion) {
-        String input = Arrays.stream(commandContext.getInput().split(" ")).toList().getLast().toLowerCase();
+        String input = Arrays.stream(commandContext.getInput().split(" ", -1))
+                .toList().getLast().toLowerCase();
 
-        trackLibrary.getAvailableTracks()
+        FuzzyFinder.fzf(trackLibrary.getAvailableTracks()
                 .stream()
                 .filter(track -> checkFilter(track, commandSender) != TrackFilter.Result.HIDE)
-                .filter(track -> input.isBlank() || input.charAt(0) == 0 || track.toLowerCase().startsWith(input))
-                .sorted(String.CASE_INSENSITIVE_ORDER)
-                .limit(20)
-                .forEach(track ->
-                        suggestion.addEntry(
-                                new SuggestionEntry(
-                                        track,
-                                        Component.text("${track_description}", NamedTextColor.GRAY)
-                                )
-                        )
-                );
+                .sorted(String.CASE_INSENSITIVE_ORDER),
+        input, 10).forEach(track -> suggestion.addEntry(
+                new SuggestionEntry(
+                        track,
+                        Component.text("${track_description}", NamedTextColor.GRAY)
+                )
+        ));
     }
 
     public static @NotNull TrackFilter.Result checkFilter(String track_id, CommandSender commandSender) {

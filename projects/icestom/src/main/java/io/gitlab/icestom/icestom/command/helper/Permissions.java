@@ -1,11 +1,10 @@
-package io.gitlab.icestom.icestom.command;
+package io.gitlab.icestom.icestom.command.helper;
 
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import io.gitlab.icestom.icestom.permission.TriState;
 import net.minestom.server.command.CommandSender;
 import net.minestom.server.command.ConsoleSender;
 import net.minestom.server.command.builder.condition.CommandCondition;
-import net.minestom.server.entity.Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

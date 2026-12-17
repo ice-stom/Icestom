@@ -11,11 +11,12 @@ import io.gitlab.icestom.icestom.track.TrackEventStage;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-public class PracticeStage extends TimeTrialingInstance implements TrackEventStage, Stateful<PracticeStage.PracticeState>, ParticipantStoreHolder, LateJoinable, Quittable {
+public class PracticeStage extends TimeTrialingInstance implements TrackEventStage, Stateful<PracticeStage.PracticeState>, ParticipantStoreHolder, Quittable {
 
     private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
     private final String stageName;
@@ -102,17 +103,6 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
     }
 
     @Override
-    public void joinLate(EventParticipant participant) {
-        participantStore.addParticipant(participant);
-
-        for (UUID uuid : participant.getPlayers()) {
-            Player player = MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(uuid);
-
-            consume(player);
-        }
-    }
-
-    @Override
     public boolean quit(Player player) {
         EventParticipant participant = participantStore.getParticipantFromActivePlayer(player);
 
@@ -121,6 +111,11 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
         participantStore.removeParticipant(participant);
 
         return true;
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        return this;
     }
 
     public enum PracticeState {

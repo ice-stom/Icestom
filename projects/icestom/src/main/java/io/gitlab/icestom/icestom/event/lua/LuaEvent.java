@@ -15,6 +15,7 @@ import net.hollowcube.luau.BuilinLibrary;
 import net.hollowcube.luau.LuaError;
 import net.hollowcube.luau.LuaState;
 import net.kyori.adventure.key.Key;
+import net.minestom.server.instance.Instance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -231,5 +232,10 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
         public InvalidEventManifestException(String message) {
             super(message);
         }
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        throw new RuntimeException("not implemented");
     }
 }

@@ -5,6 +5,7 @@ import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.instance.SpawnInstance;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,10 +35,10 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
     }
 
     @Override
-    public void consume(Player player) {}
+    public void acceptTransfer(Player player) {}
 
     @Override
-    public void drop(Player player) {}
+    public void release(Player player) {}
 
     public UUID getId() {
         return id;
@@ -55,8 +56,7 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
             SpawnInstance spawnInstance = IceStom.getInstance().getSpawnInstance();
 
             stage.getPlayers().forEach(player -> {
-                stage.drop(player);
-                spawnInstance.consume(player);
+                player.setInstance((Instance) spawnInstance);
             });
 
             stage.cleanup();

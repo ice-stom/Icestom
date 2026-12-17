@@ -14,6 +14,7 @@ import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
 import net.minestom.server.entity.metadata.display.AbstractDisplayMeta;
 import net.minestom.server.entity.metadata.display.TextDisplayMeta;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.LightingChunk;
 import net.minestom.server.registry.RegistryKey;
@@ -149,5 +150,10 @@ public class DefaultSpawnInstance extends InstanceContainer implements SpawnInst
     @Override
     public Pos spawnLocation(Player player) {
         return Pos.ZERO;
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        return this;
     }
 }

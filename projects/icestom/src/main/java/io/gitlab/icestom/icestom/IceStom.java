@@ -14,7 +14,7 @@ import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.event.stage.StageOption;
 import io.gitlab.icestom.icestom.event.stage.StageRegistry;
 import io.gitlab.icestom.icestom.event.stage.StageSchema;
-import io.gitlab.icestom.icestom.instance.PlayerHolder;
+import io.gitlab.icestom.icestom.instance.Transferable;
 import io.gitlab.icestom.icestom.instance.DefaultSpawnInstance;
 import io.gitlab.icestom.icestom.instance.SpawnInstance;
 import io.gitlab.icestom.icestom.intergrations.IceStomModManager;
@@ -273,8 +273,8 @@ public class IceStom {
 
             interfaceHolder.stopWatching(player);
 
-            if (player.getInstance() instanceof PlayerHolder playerHolder) {
-                playerHolder.drop(player);
+            if (player.getInstance() instanceof Transferable transferable) {
+                transferable.release(player);
             }
         });
 
@@ -336,16 +336,10 @@ public class IceStom {
             EventStage stage = eventManager.findParticipatingStage(player);
 
             if (stage != null) {
-                if (stage instanceof Instance is) {
-                    event.setSpawningInstance(is);
-
-                    player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
-                            .expireCount(1)
-                            .handler(_ -> {
-                                stage.consume(player);
-                            })
-                            .build());
-                }
+                player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
+                        .expireCount(1)
+                        .handler(_ -> ((IceStomPlayer) player).setInstance(stage))
+                        .build());
 
                 return;
             }

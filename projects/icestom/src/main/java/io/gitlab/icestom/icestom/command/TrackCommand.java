@@ -1,8 +1,7 @@
 package io.gitlab.icestom.icestom.command;
 
+import io.gitlab.icestom.icestom.command.helper.Permissions;
 import net.minestom.server.command.builder.Command;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 public class TrackCommand extends Command {
     public TrackCommand() {

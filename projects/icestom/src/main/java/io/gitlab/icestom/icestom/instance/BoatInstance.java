@@ -27,7 +27,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 
-public abstract class BoatInstance extends SharedInstance {
+public abstract class BoatInstance extends SharedInstance implements Transferable {
 
     private static final Logger log = LoggerFactory.getLogger(BoatInstance.class);
 
@@ -58,6 +58,11 @@ public abstract class BoatInstance extends SharedInstance {
 
             _internalUpdateLonely(event.getPlayer());
         });
+    }
+
+    @Override
+    public void release(Player player) {
+        removeBoat(player);
     }
 
     protected void unlockLonely(Player player) {
@@ -135,6 +140,7 @@ public abstract class BoatInstance extends SharedInstance {
         }
 
         boats.put(player, boat);
+        boat_lookups.put(boat, player);
 
         if (player.getInstance() == this) {
             CompletableFuture<Boat> future = new CompletableFuture<>();

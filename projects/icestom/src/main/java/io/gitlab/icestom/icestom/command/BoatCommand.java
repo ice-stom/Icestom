@@ -1,5 +1,6 @@
 package io.gitlab.icestom.icestom.command;
 
+import io.gitlab.icestom.icestom.command.helper.Permissions;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.instance.BoatInstance;
 import net.kyori.adventure.text.Component;

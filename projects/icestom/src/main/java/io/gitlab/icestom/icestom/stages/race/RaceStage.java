@@ -36,6 +36,7 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerInputEvent;
 import net.minestom.server.event.player.PlayerUseItemEvent;
+import net.minestom.server.instance.Instance;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -730,15 +731,15 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     @Override
-    public void consume(Player player) {
-        super.consume(player);
+    public void acceptTransfer(Player player) {
+        super.acceptTransfer(player);
         interfaceHolder.startWatching(player);
         player.updateViewerRule(entity -> canSee(player, entity));
     }
 
     @Override
-    public void drop(Player player) {
-        super.drop(player);
+    public void release(Player player) {
+        super.release(player);
         player.getInventory().clear();
         interfaceHolder.stopWatching(player);
         player.updateViewerRule(null);
@@ -938,5 +939,10 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         public int getCompletedPitCount() { return completedPitCount; }
 
         public boolean isFinished() { return finished; }
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        return this;
     }
 }

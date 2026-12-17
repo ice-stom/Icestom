@@ -2,10 +2,10 @@ package io.gitlab.icestom.icestom.timetrial;
 
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -38,9 +38,8 @@ public class TimeTrialManager {
             instances.remove(id);
             var load = loadTickets.remove(id);
 
-            for (Player p : instance.getPlayers()) {
-                instance.drop(p);
-                IceStom.getInstance().getSpawnInstance().consume(p);
+            for (Player player : instance.getPlayers()) {
+                player.setInstance((Instance) IceStom.getInstance().getSpawnInstance());
             }
             instance.getTicket().burn();
             MinecraftServer.getInstanceManager().unregisterInstance(instance);

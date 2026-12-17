@@ -11,6 +11,7 @@ import net.hollowcube.luau.compiler.LuauCompileException;
 import net.hollowcube.luau.compiler.LuauCompiler;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -110,8 +111,7 @@ public class EventManager {
     public boolean quit(Player player) {
         if (!(player.getInstance() instanceof Quittable stage) || !stage.quit(player)) return false;
 
-        ((EventStage) stage).drop(player);
-        IceStom.getInstance().getSpawnInstance().consume(player);
+        player.setInstance((Instance) IceStom.getInstance().getSpawnInstance());
 
         return true;
     }

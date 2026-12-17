@@ -4,21 +4,26 @@ import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.database.preference.PlayerPreferenceUpdatedEvent;
 import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.instance.Transferable;
 import io.gitlab.icestom.icestom.ui.theme.Themes;
 import io.gitlab.icestom.icestom.ui.translation.TranslationManager;
 import io.gitlab.icestom.icestom.permission.TriState;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerPluginMessageEvent;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
+import net.minestom.server.utils.validate.Check;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
 public class IceStomPlayer extends Player implements EventParticipant {
 
@@ -67,6 +72,30 @@ public class IceStomPlayer extends Player implements EventParticipant {
         ));
 
         return value;
+    }
+
+    public @NonNull CompletableFuture<Void> setInstance(@NonNull Instance instance, @NonNull Pos spawnPosition) {
+        return setInstance(instance, spawnPosition, false);
+    }
+
+    public @NonNull CompletableFuture<Void> setInstance(@NonNull Transferable transferable) {
+        return setInstance(transferable.getTransferDestination());
+    }
+
+    public @NonNull CompletableFuture<Void> setInstance(@NonNull Instance instance, @NonNull Pos spawnPosition, boolean yank) {
+        if (yank) return super.setInstance(instance, spawnPosition);
+
+        final Instance current = this.instance;
+        Check.argCondition(current == instance, "Instance should be different than the current one");
+
+        if (current instanceof Transferable from) from.release(this);
+
+        if (instance instanceof Transferable to) {
+            return super.setInstance(instance, spawnPosition)
+                    .thenRun(() -> to.acceptTransfer(this));
+        } else {
+            return super.setInstance(instance, spawnPosition);
+        }
     }
 
     public TriState hasPermission(String node) {

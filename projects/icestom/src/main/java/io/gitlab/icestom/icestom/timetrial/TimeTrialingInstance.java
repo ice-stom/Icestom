@@ -8,7 +8,7 @@ import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import io.gitlab.icestom.icestom.entity.TimetrialLeaderboard;
 import io.gitlab.icestom.icestom.instance.BoatedTrackInstance;
-import io.gitlab.icestom.icestom.instance.SpawnLocation;
+import io.gitlab.icestom.icestom.instance.Spawn;
 import io.gitlab.icestom.icestom.timetrial.event.*;
 import io.gitlab.icestom.icestom.timetrial.lap.*;
 import io.gitlab.icestom.icestom.track.PlayerMovement;
@@ -35,6 +35,7 @@ import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerGameModeRequestEvent;
 import net.minestom.server.event.player.PlayerInputEvent;
 import net.minestom.server.event.player.PlayerUseItemEvent;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.inventory.PlayerInventory;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
@@ -54,7 +55,7 @@ import static io.gitlab.icestom.icestom.IceStom.RECORDINGS_PATH;
 import static io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager.getHolder;
 
 @SuppressWarnings("UnstableApiUsage")
-public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLocation {
+public class TimeTrialingInstance extends BoatedTrackInstance implements Spawn {
 
     private static final Logger log = LoggerFactory.getLogger(TimeTrialingInstance.class);
 
@@ -540,8 +541,10 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     }
 
     @Override
-    public void consume(Player player) {
-        super.consume(player);
+    public void acceptTransfer(Player player) {
+        super.acceptTransfer(player);
+
+        resetPlayer(player);
 
         interfaceHolder.startWatching(player);
 
@@ -591,8 +594,8 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     }
 
     @Override
-    public void drop(Player player) {
-        super.drop(player);
+    public void release(Player player) {
+        super.release(player);
 
         endTimeTrial(player.getUuid());
 
@@ -609,7 +612,12 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     }
 
     private void teleportToSpawn(Player player) {
-        drop(player);
-        IceStom.getInstance().getSpawnInstance().consume(player);
+        ((IceStomPlayer) player).setInstance(IceStom.getInstance().getSpawnInstance());
+        this.release(player);
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        return this;
     }
 }

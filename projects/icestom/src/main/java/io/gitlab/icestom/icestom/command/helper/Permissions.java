@@ -12,7 +12,7 @@ public final class Permissions {
 
     private static final Logger log = LoggerFactory.getLogger(Permissions.class);
 
-    public static boolean has2(CommandSender sender, String node, boolean defaultAllow) {
+    public static boolean has(CommandSender sender, String node, boolean defaultAllow) {
         if (sender instanceof ConsoleSender) return true;
 
         if (sender instanceof IceStomPlayer player) {
@@ -27,6 +27,6 @@ public final class Permissions {
     }
 
     public static CommandCondition require(String node, boolean defaultAllow) {
-        return (sender, _) -> has2(sender, node, defaultAllow);
+        return (sender, _) -> has(sender, node, defaultAllow);
     }
 }

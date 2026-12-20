@@ -3,6 +3,7 @@ package io.gitlab.icestom.icestom;
 import io.gitlab.icestom.icestom.command.*;
 import io.gitlab.icestom.icestom.config.IceStomConfig;
 import io.gitlab.icestom.icestom.console.Console;
+import io.gitlab.icestom.icestom.database.PreferenceDatabase;
 import io.gitlab.icestom.icestom.database.TimetrialDatabase;
 import io.gitlab.icestom.icestom.database.preference.PreferenceRegistry;
 import io.gitlab.icestom.icestom.database.sqlite.SQLiteTimetrialDatabase;
@@ -100,6 +101,7 @@ public class IceStom {
     private PermissionHandler permissionProvider = (uuid, string) -> TriState.UNSET;
 
     private final TimetrialDatabase timetrialDatabase;
+    private final PreferenceDatabase preferenceDatabase;
 
     private final PerfHud perfHud = new PerfHud();
 
@@ -219,7 +221,7 @@ public class IceStom {
 
         eventManager = new EventManager(Path.of("events"));
 
-        timetrialDatabase = switch (config.database.type) {
+        var database = switch (config.database.type) {
             case "sqlite" -> {
                 try {
                     yield new SQLiteTimetrialDatabase(Path.of("db"));
@@ -229,6 +231,10 @@ public class IceStom {
             }
             default -> throw new RuntimeException("Unknown database type: " + config.database.type);
         };
+
+        // TODO: make it so you can choose for each
+        timetrialDatabase = database;
+        preferenceDatabase = database;
 
         pluginManager = new PluginManager(Path.of("plugins"));
         pluginManager.loadPlugins();
@@ -406,6 +412,7 @@ public class IceStom {
     public TranslationManager getTranslationManager() { return translationManager; }
     public SpawnInstance getSpawnInstance() { return (SpawnInstance) spawnInstance; }
     public TimetrialDatabase getTimetrialDatabase() { return timetrialDatabase; }
+    public PreferenceDatabase getPreferenceDatabase() { return preferenceDatabase; }
     public EventManager getEventManager() { return eventManager; }
     public PreferenceRegistry getPreferenceRegistry() { return preferenceRegistry; }
     public @Nullable PanelServer getPanelServer() { return panelServer; }

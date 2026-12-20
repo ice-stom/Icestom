@@ -1,8 +1,10 @@
 package io.gitlab.icestom.icestom.entity;
 
 import io.gitlab.icestom.icestom.IceStom;
+import io.gitlab.icestom.icestom.database.PreferenceDatabase;
 import io.gitlab.icestom.icestom.database.preference.PlayerPreferenceUpdatedEvent;
 import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
+import io.gitlab.icestom.icestom.database.preference.PreferenceRegistry;
 import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.instance.Transferable;
 import io.gitlab.icestom.icestom.ui.theme.Themes;
@@ -21,6 +23,8 @@ import net.minestom.server.utils.validate.Check;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -28,6 +32,9 @@ import java.util.concurrent.CompletableFuture;
 public class IceStomPlayer extends Player implements EventParticipant {
 
     private static final TranslationManager translationManager = IceStom.getInstance().getTranslationManager();
+    private static final PreferenceDatabase preferenceDatabase = IceStom.getInstance().getPreferenceDatabase();
+    private static final PreferenceRegistry preferenceRegistry = IceStom.getInstance().getPreferenceRegistry();
+    private static final Logger log = LoggerFactory.getLogger(IceStomPlayer.class);
 
     private final Map<PreferenceKey<?>, Object> preferences = new HashMap<>();
     private @Nullable Integer openBoatUtilsVersion = null;
@@ -36,8 +43,23 @@ public class IceStomPlayer extends Player implements EventParticipant {
 
     private final Set<String> seenPluginMessageChannels = new HashSet<>();
 
+    @SuppressWarnings("unchecked")
     public IceStomPlayer(@NotNull PlayerConnection playerConnection, GameProfile profile) {
         super(playerConnection, profile);
+
+        MinecraftServer.getSchedulerManager().execute(() -> {
+            for (PreferenceKey<?> key : preferenceRegistry.getRegistry()) {
+                Object value;
+                try {
+                     value = preferenceDatabase.getPreference(profile.uuid(), key);
+                } catch (Exception e) {
+                    log.warn("Failed to load preference {} for {}", key.key(), profile.uuid(), e);
+                    continue;
+                }
+
+                preference((PreferenceKey<Object>) key, value);
+            }
+        });
 
         eventNode().addListener(PlayerPluginMessageEvent.class, event -> {
             seenPluginMessageChannels.add(event.getIdentifier());
@@ -61,6 +83,10 @@ public class IceStomPlayer extends Player implements EventParticipant {
     public <T> T preference(PreferenceKey<T> key, @NotNull T value) {
         Objects.requireNonNull(value);
         T old = (T) preferences.put(key, value);
+
+        MinecraftServer.getSchedulerManager().execute(() -> {
+            preferenceDatabase.setPreference(getUuid(), key, value);
+        });
 
         if (old == null) old = key.defaultValue();
 

@@ -469,7 +469,7 @@ public class EventCommand extends Command {
             }, definitionArgument);
 
             addSyntax((sender, context) -> {
-                if (!Permissions.has2(sender, "icestom.event.sign_others", false)) {
+                if (!Permissions.has(sender, "icestom.event.sign_others", false)) {
                     sender.sendMessage(Component.translatable("command.event.not_allowed"));
                     return;
                 }
@@ -497,7 +497,7 @@ public class EventCommand extends Command {
                 return;
             }
 
-            boolean staff = Permissions.has2(sender, "icestom.event.sign_others", false);
+            boolean staff = Permissions.has(sender, "icestom.event.sign_others", false);
 
             Signups.Outcome outcome = events.editSignups(definition, sheet -> reserve
                     ? sheet.toggleReserve(player.getUuid(), forSomeoneElse)
@@ -550,7 +550,7 @@ public class EventCommand extends Command {
             }, definitionArgument);
 
             addSyntax((sender, context) -> {
-                if (!Permissions.has2(sender, "icestom.event.signups", false)) {
+                if (!Permissions.has(sender, "icestom.event.signups", false)) {
                     sender.sendMessage(Component.translatable("command.event.not_allowed"));
                     return;
                 }

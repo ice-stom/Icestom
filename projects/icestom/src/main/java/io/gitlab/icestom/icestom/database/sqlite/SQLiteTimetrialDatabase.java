@@ -1,6 +1,9 @@
 package io.gitlab.icestom.icestom.database.sqlite;
 
+import io.gitlab.icestom.icestom.database.PreferenceDatabase;
 import io.gitlab.icestom.icestom.database.TimetrialDatabase;
+import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
+import io.gitlab.icestom.icestom.database.preference.PreferenceSerdeException;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialSerializer;
 import io.gitlab.icestom.icestom.timetrial.lap.TimeTrialResult;
 import org.jetbrains.annotations.NotNull;
@@ -14,7 +17,7 @@ import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 
-public class SQLiteTimetrialDatabase implements TimetrialDatabase, AutoCloseable {
+public class SQLiteTimetrialDatabase implements TimetrialDatabase, PreferenceDatabase, AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(SQLiteTimetrialDatabase.class);
     private final Connection connection;
@@ -40,6 +43,14 @@ public class SQLiteTimetrialDatabase implements TimetrialDatabase, AutoCloseable
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_track ON attempts (player, track, time, checkpoints);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_track_time ON attempts (track, time);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_track_checkpoint ON attempts (track, checkpoints);");
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS preferences (
+                        player TEXT NOT NULL,
+                        key TEXT NOT NULL,
+                        value TEXT NOT NULL,
+                        PRIMARY KEY (player, key)
+                    );
+                    """);
         }
     }
 
@@ -175,5 +186,43 @@ public class SQLiteTimetrialDatabase implements TimetrialDatabase, AutoCloseable
                 TimeTrialSerializer.decodeSplits(rs.getString("splits")),
                 TimeTrialSerializer.decodeTicks(rs.getString("ticks"))
         );
+    }
+
+    @Override
+    public <T> @NotNull T getPreference(UUID player, PreferenceKey<T> key) {
+        try (PreparedStatement ps = connection.prepareStatement("""
+            SELECT value
+            FROM preferences
+            WHERE player = ? AND key = ?;
+            """)) {
+            ps.setString(1, player.toString());
+            ps.setString(2, key.key().asString());
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return key.deserializer().deserialize(rs.getString("value"));
+                }
+            }
+        } catch (SQLException | RuntimeException | PreferenceSerdeException e) {
+            log.error("Failed to fetch preference {} for player {}", key.key(), player, e);
+        }
+        return key.defaultValue();
+    }
+
+    @Override
+    public <T> void setPreference(UUID player, PreferenceKey<T> key, T v) {
+        try (PreparedStatement ps = connection.prepareStatement("""
+            INSERT INTO preferences (player, key, value)
+            VALUES (?, ?, ?)
+            ON CONFLICT(player, key) DO UPDATE SET value = excluded.value;
+            """)) {
+            ps.setString(1, player.toString());
+            ps.setString(2, key.key().asString());
+            ps.setString(3, key.serializer().serialize(v));
+            ps.executeUpdate();
+        } catch (SQLException | PreferenceSerdeException e) {
+            log.error("Failed to save preference {} for player {}", key.key(), player, e);
+            throw new RuntimeException("Database error while saving preference", e);
+        }
     }
 }

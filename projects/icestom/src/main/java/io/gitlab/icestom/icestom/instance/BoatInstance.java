@@ -42,13 +42,17 @@ public abstract class BoatInstance extends SharedInstance implements Transferabl
     public static final PreferenceKey<Key> BOAT_TYPE = IceStom.getInstance().getPreferenceRegistry().register(new PreferenceKey<>(
             Key.key(IceStom.NAMESPACE, "boat_type"),
             Key.class,
-            Key.key("oak_boat")
+            Key.key("oak_boat"),
+            Key::asString,
+            Key::key
     ));
 
     public static final PreferenceKey<Boolean> LONELY = IceStom.getInstance().getPreferenceRegistry().register(new PreferenceKey<>(
             Key.key(IceStom.NAMESPACE, "lonely"),
             Boolean.class,
-            false
+            false,
+            Object::toString,
+            Boolean::parseBoolean
     ));
 
     public BoatInstance(UUID uuid, InstanceContainer instanceContainer) {

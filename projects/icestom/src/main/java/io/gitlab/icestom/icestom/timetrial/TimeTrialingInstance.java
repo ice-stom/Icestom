@@ -41,6 +41,7 @@ import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.server.common.PluginMessagePacket;
 import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -209,7 +210,7 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements Spawn {
     }
 
     @Override
-    public @Nullable Boat removeBoat(Player player) {
+    public @Nullable Boat removeBoat(@NonNull Player player) {
         Boat boat = super.removeBoat(player);
 
         player.setAllowFlying(true);

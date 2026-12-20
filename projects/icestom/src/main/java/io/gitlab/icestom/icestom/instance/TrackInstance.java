@@ -64,6 +64,11 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
 
     private static final Key MOD_FEATURE_TRACK = Key.key(IceStom.NAMESPACE, "track");
 
+    private static final byte[] MOD_CLEAR_TRACK_PACKET = ClientboundTrack.newBuilder()
+            .clearTrack()
+            .build()
+            .toByteArray();
+
     protected final Track track;
     private final TrackLibrary.Ticket ticket;
 
@@ -226,6 +231,13 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
         try {
             player.sendPacket(writePacket(new OBUContextPacket.Reset()));
         } catch (IOException _) {}
+
+        if (((IceStomPlayer) player).supportsModFeature(MOD_FEATURE_TRACK.toString(), 1)) {
+            player.sendPacket(new PluginMessagePacket(
+                    ISChannel.TRACK.getIdentifier(),
+                    MOD_CLEAR_TRACK_PACKET
+            ));
+        }
     }
 
     protected abstract void handleMovements(List<TickLocation> movements);

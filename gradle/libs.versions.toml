@@ -1,7 +1,7 @@
 [versions]
 luau = "1.2.1"
 openboatutils = "0.0.7"
-minestom = "2026.12.08a-26.4"
+minestom = "2026.12.14a-26.4"
 fastutil = "8.5.13"
 jline = "3.30.9"
 polar = "1.17.0"

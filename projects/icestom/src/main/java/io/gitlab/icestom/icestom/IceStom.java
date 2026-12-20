@@ -35,6 +35,7 @@ import io.gitlab.icestom.icestom.ui.interfaces.VanillaInterface;
 import io.gitlab.icestom.icestom.ui.translation.TranslationManager;
 import io.gitlab.icestom.icestom.web.PanelServer;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
 import net.minestom.server.Auth;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.CommandManager;
@@ -46,6 +47,7 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventListener;
 import net.minestom.server.event.GlobalEventHandler;
 import net.minestom.server.event.player.*;
+import net.minestom.server.extras.lan.OpenToLAN;
 import net.minestom.server.instance.*;
 import net.minestom.server.network.packet.server.play.EntityStatusPacket;
 import net.minestom.server.network.packet.server.play.EntityVelocityPacket;
@@ -67,6 +69,8 @@ public class IceStom {
 
     public static final String NAMESPACE = "icestom";
     public static final String VERSION;
+
+    public static final boolean ICESTOM_DEV_MODE = Boolean.parseBoolean(System.getProperty("icestom.dev"));
 
     private static final Logger log = LoggerFactory.getLogger(IceStom.class);
 
@@ -263,7 +267,7 @@ public class IceStom {
 
             interfaceHolder.startWatching(player);
 
-            if (!player.hasPermission("icestom.perfhud").explicitlyAllowed() && System.getProperty("icestom.dev") == null) return;
+            if (!player.hasPermission("icestom.perfhud").explicitlyAllowed() && !ICESTOM_DEV_MODE) return;
 
             perfHud.addViewer(player);
         });
@@ -336,6 +340,7 @@ public class IceStom {
             EventStage stage = eventManager.findParticipatingStage(player);
 
             if (stage != null) {
+                // TODO: clean this up if early exit
                 player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
                         .expireCount(1)
                         .handler(_ -> ((IceStomPlayer) player).setInstance(stage))
@@ -346,7 +351,18 @@ public class IceStom {
 
             event.setSpawningInstance(spawnInstance);
             player.setRespawnPoint(((SpawnInstance) spawnInstance).spawnLocation(player));
+
+            if (ICESTOM_DEV_MODE) {
+                player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
+                        .expireCount(1)
+                        .handler(_ -> event.getPlayer().sendMessage(Component.translatable("message.icestom.dev_mode_warning")))
+                        .build());
+            }
         });
+
+        if (ICESTOM_DEV_MODE) {
+            OpenToLAN.open();
+        }
 
         IceStomConfig config = IceStomConfig.getConfig();
 

@@ -99,6 +99,8 @@ public class IceStomPlayer extends Player implements EventParticipant {
     }
 
     public TriState hasPermission(String node) {
+        if (IceStom.ICESTOM_DEV_MODE) return TriState.ALLOW;
+
         return IceStom.getInstance().getPermissionProvider().query(getUuid(), node);
     }
 

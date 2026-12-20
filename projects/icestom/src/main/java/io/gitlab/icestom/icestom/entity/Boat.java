@@ -18,7 +18,6 @@ import java.util.*;
 
 public class Boat extends Entity {
 
-    private static final Logger log = LoggerFactory.getLogger(Boat.class);
     private final Map<Integer, Pos> lastSentView = new HashMap<>();
 
     static {

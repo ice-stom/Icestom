@@ -7,15 +7,18 @@ import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import net.kyori.adventure.key.Key;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventListener;
 import net.minestom.server.event.player.PlayerDisconnectEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.network.packet.client.play.ClientTeleportConfirmPacket;
+import net.minestom.server.timer.TaskSchedule;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -102,32 +105,52 @@ public abstract class BoatInstance extends SharedInstance implements Transferabl
         return boats.get(player);
     }
 
-    public @Nullable Boat removeBoat(Player player) {
+    public @Nullable Boat removeBoat(@NotNull Player player) {
+        return removeBoat(player, true);
+    }
+
+    public @Nullable Boat removeBoat(@NotNull Player player, boolean snapPlayer) {
         @Nullable Boat boat = boats.remove(player);
 
-        if (boat != null) return removeBoat(boat);
+        if (boat != null) return removeBoat(boat, snapPlayer);
 
         return null;
     }
 
     public Boat removeBoat(@NotNull Boat boat) {
+        return removeBoat(boat, true);
+    }
+
+    public Boat removeBoat(@NotNull Boat boat, boolean snapPlayer) {
         if (boat.getVehicle() instanceof GridBoatHolder gridBoatHolder) {
             gridBoatHolder.remove();
         }
 
+        // Entity#remove() sets the position to Pos.ZERO
+        // cache spot first
+        final Pos boat_pos = boat.getPosition();
+
+        final Instance boatInstance = boat.getInstance();
         boat.remove();
 
         Player owner = boat_lookups.remove(boat);
-        if (owner != null) boats.remove(owner, boat);
+        if (owner != null) {
+            boats.remove(owner, boat);
 
+            if (snapPlayer && !owner.isRemoved() && boatInstance == owner.getInstance()) {
+                float pitch = owner.getPosition().pitch();
+
+                owner.teleport(boat_pos.withPitch(pitch));
+            }
+        }
         return boat;
     }
 
     @SuppressWarnings("UnstableApiUsage")
     public CompletableFuture<Boat> createBoat(Player player, Pos pos) {
-        removeBoat(player);
 
-        _internalUpdateLonely(player);
+        float pitch = player.getPosition().pitch();
+        removeBoat(player, false);
 
         Key key = ((IceStomPlayer) player).preference(BOAT_TYPE);
 
@@ -142,33 +165,35 @@ public abstract class BoatInstance extends SharedInstance implements Transferabl
         boats.put(player, boat);
         boat_lookups.put(boat, player);
 
-        if (player.getInstance() == this) {
-            CompletableFuture<Boat> future = new CompletableFuture<>();
+        CompletableFuture<Boat> future = new CompletableFuture<>();
 
-            EventListener<@NotNull PlayerPacketEvent> listener = EventListener.builder(PlayerPacketEvent.class)
-                    .filter(e -> e.getPlayer() == player && e.getPacket() instanceof ClientTeleportConfirmPacket)
-                    .handler(_ -> {
-                        if (boat.isRemoved()) return;
+        EventListener<@NotNull PlayerPacketEvent> listener = EventListener.builder(PlayerPacketEvent.class)
+                .filter(e -> e.getPlayer() == player && e.getPacket() instanceof ClientTeleportConfirmPacket)
+                .handler(_ -> {
+                    if (boat.isRemoved()) {
+                        future.cancel(true);
+                        return;
+                    };
 
-                        boat.setInstance(this, pos);
-                        boat.addPassenger(player);
-                        boat.addViewer(player);
+                    boat.setInstance(this, pos);
+                    boat.addPassenger(player);
+                    boat.addViewer(player);
 
-                        future.complete(boat);
-                    })
-                    .expireCount(1)
-                    .build();
+                    future.complete(boat);
+                })
+                .expireCount(1)
+                .build();
 
-            eventNode().addListener(listener);
+        eventNode().addListener(listener);
 
-            return future;
-        } else {
-            boat.setInstance(this, pos);
-            boat.addPassenger(player);
-        }
+        MinecraftServer.getSchedulerManager().scheduleTask(() -> {
+            eventNode().removeListener(listener);
+            return TaskSchedule.stop();
+        }, TaskSchedule.tick(20));
 
-        player.teleport(pos.withPitch(player.getPosition().pitch()));
+        _internalUpdateLonely(player);
+        player.teleport(pos.withPitch(pitch));
 
-        return CompletableFuture.completedFuture(boat);
+        return future;
     }
 }

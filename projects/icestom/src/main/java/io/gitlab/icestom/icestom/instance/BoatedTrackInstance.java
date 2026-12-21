@@ -52,8 +52,8 @@ public abstract class BoatedTrackInstance extends TrackInstance {
     protected final Map<UUID, TickLocation> lastPosition = new HashMap<>();
     private final Map<UUID, Long> teleportedAtTick = new HashMap<>();
 
-    protected BoatedTrackInstance(TrackLibrary.Ticket ticket, Track track) {
-        super(ticket, track);
+    protected BoatedTrackInstance(LoadedTrackBundle loadedTrackBundle) {
+        super(loadedTrackBundle);
 
         track.getRegions().values().stream()
                 .flatMap(Set::stream)

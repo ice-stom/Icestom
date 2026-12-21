@@ -1,7 +1,7 @@
 package io.gitlab.icestom.icestom.instance.proxy;
 
 import io.gitlab.icestom.icestom.instance.TrackInstance;
-import io.gitlab.icestom.icestom.track.PositionConverter;
+import io.gitlab.icestom.icestom.track.converter.PositionConverter;
 import io.gitlab.icestom.stomtrack.TrackFile;
 import io.gitlab.icestom.stomtrack.type.Location;
 import io.gitlab.icestom.tracklua.LuaFileSystem;
@@ -17,9 +17,11 @@ import java.util.UUID;
 public class LuaTrackImpl implements TrackLuaHandle {
 
     private final WeakReference<TrackInstance> trackRef;
+    private final WeakReference<LuaFileSystem> luaFileSystemRef;
 
-    public LuaTrackImpl(TrackInstance trackInstance) {
+    public LuaTrackImpl(TrackInstance trackInstance, LuaFileSystem luaFileSystemRef) {
         this.trackRef = new WeakReference<>(trackInstance);
+        this.luaFileSystemRef = new WeakReference<>(luaFileSystemRef);
     }
 
     static <T> T unref(WeakReference<T> weak) {
@@ -93,8 +95,6 @@ public class LuaTrackImpl implements TrackLuaHandle {
 
     @Override
     public LuaFileSystem getFileSystem() {
-        TrackInstance trackInstance = unref(trackRef);
-
-        return trackInstance.getTrack().getLuaFileSystem();
+        return unref(luaFileSystemRef);
     }
 }

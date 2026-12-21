@@ -75,8 +75,8 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     private final String name;
 
-    protected RaceStage(String stageName, TrackLibrary.Ticket ticket, Track track, int totalLaps, int totalPits, boolean collisions, long ghostingDelta) {
-        super(ticket, track);
+    protected RaceStage(String stageName, LoadedTrackBundle loadedTrackBundle, int totalLaps, int totalPits, boolean collisions, long ghostingDelta) {
+        super(loadedTrackBundle);
 
         this.name = stageName;
 
@@ -156,7 +156,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         if (laps <= 0) return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'laps' is <= 0"));
         if (pits < 0) return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'pits' is <= 0"));
 
-        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new RaceStage(name, ticket, track, laps, pits, collisions, ghostingDelta), allowExclusive);
+        return TrackEventStage.withTrackTicket(track_id, bundle -> new RaceStage(name, bundle, laps, pits, collisions, ghostingDelta), allowExclusive);
     }
 
     @Override

@@ -2,16 +2,16 @@ package io.gitlab.icestom.icestom.track.library;
 
 import io.gitlab.icestom.icestom.config.IceStomConfig;
 import io.gitlab.icestom.icestom.track.Track;
-import io.gitlab.icestom.icestom.track.TrackLoad;
 import io.gitlab.icestom.icestom.track.library.source.FileSystemSource;
 import io.gitlab.icestom.icestom.track.library.source.TrackSource;
-import org.jetbrains.annotations.NotNull;
+import io.gitlab.icestom.icestom.util.IntrinsicId;
+import io.gitlab.icestom.icestom.util.ResourceManager;
+import io.gitlab.icestom.tracklua.LuaFileSystem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.util.*;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -22,16 +22,21 @@ public class TrackLibrary {
             "file", FileSystemSource::new
     );
 
+    private final ResourceManager<IntrinsicId, CompletableResource<Track>> tracks = new ResourceManager<>(this::fetchTrack);
+    private final ResourceManager<IntrinsicId, CompletableResource<VirtualTrackInstance>> maps = new ResourceManager<>(this::fetchVirtualTrack);
+    private final ResourceManager<IntrinsicId, CompletableResource<Optional<LuaFileSystem>>> luaFileSystems = new ResourceManager<>(this::fetchLua);
+
+    private final ResourceManager<LoadTarget, TrackSource.LoadContext> trackLoads = new ResourceManager<>(LoadTarget::transform);
+
+    private final WeakHashMap<VirtualTrackInstance, String> environmentSources = new WeakHashMap<>();
+
     private final Map<String, TrackSource> sources = new HashMap<>();
-    private final Map<String, String> loadPreferences = new HashMap<>();
 
-    private final Map<String, UUID> nativeTrackIds = new HashMap<>();
-    private final Map<UUID, String> nativeTrackIdsLookup = new HashMap<>();
+    private final Map<String, TrackSource> trackLoadPreferences = new HashMap<>();
+    private final Map<String, TrackSource> environmentLoadPreferences = new HashMap<>();
 
-    private final List<Ticket> tickets = new ArrayList<>();
-
-    private final Map<UUID, TrackLoad> trackLoads = new HashMap<>();
-    private final Map<UUID, Integer> refCounts = new HashMap<>();
+    private final Map<String, String> trackEnvironments = new HashMap<>();
+    private final Map<String, String> environmentTargets = new HashMap<>();
 
     public void init() {
         IceStomConfig.getConfig().library.forEach((id, uri_s) -> {
@@ -49,155 +54,114 @@ public class TrackLibrary {
             sources.put(id, source);
         });
 
-        loadTracks();
+        indexTracks();
     }
 
-    public boolean isExclusive(UUID instance_id) {
-        return !nativeTrackIdsLookup.containsKey(instance_id);
+    public Map<String, TrackSource> getSources() {
+        return sources;
     }
 
-    private void loadTracks() {
+    public Collection<String> getAvailableTracks() {
+        return trackEnvironments.keySet();
+    }
+
+    public ResourceManager<IntrinsicId, CompletableResource<Track>> getTracks() {
+        return tracks;
+    }
+
+    public ResourceManager<IntrinsicId, CompletableResource<VirtualTrackInstance>> getMaps() {
+        return maps;
+    }
+
+    public ResourceManager<IntrinsicId, CompletableResource<Optional<LuaFileSystem>>> getLuaFileSystems() {
+        return luaFileSystems;
+    }
+
+    public Optional<TrackTicket> loadTrack(IntrinsicId track) {
+        if (!trackEnvironments.containsKey(track.id())) return Optional.empty();
+
+        return Optional.of(new TrackTicket(tracks.allocate(track)));
+    }
+
+    public void indexTracks() {
         sources.forEach((id, trackSource) -> {
-            log.info("Preloading source '{}' [{}]", id, trackSource.getClass().getSimpleName());
+            log.info("Indexing source '{}' [{}]", id, trackSource.getClass().getSimpleName());
 
-            for (String track_id : trackSource.preloadTracks()) {
-                loadPreferences.computeIfAbsent(track_id, _ -> id);
-            }
-        });
-    }
+            // TODO: make this smarter
+            trackSource.indexTracks().forEach((environment, tracks) -> {
+                environmentLoadPreferences.put(environment, trackSource);
+                tracks.stream().findFirst().ifPresent(t -> environmentTargets.put(environment, t));
 
-    public @NotNull CompletableFuture<Optional<Ticket>> loadTrack(String track_id) {
-        UUID instance_id = nativeTrackIds.computeIfAbsent(track_id, _ -> UUID.randomUUID());
-        nativeTrackIdsLookup.put(instance_id, track_id);
-
-        TrackLoad trackLoad = trackLoads.get(instance_id);
-
-        if (trackLoad != null) {
-            return CompletableFuture.completedFuture(Optional.of(new Ticket(instance_id, trackLoad)));
-        }
-
-        return loadTrackExclusive(track_id, instance_id);
-    }
-
-    public @NotNull CompletableFuture<Optional<Ticket>> loadTrackExclusive(String track_id, UUID instance_id) {
-        String source_id = loadPreferences.get(track_id);
-
-        if (source_id == null) {
-            log.warn("Attempt to load unknown track '{}'.", track_id);
-            return CompletableFuture.completedFuture(Optional.empty());
-        }
-
-        TrackSource source = sources.get(source_id);
-
-        if (source == null) {
-            log.warn("Attempt to load '{}' from unknown source '{}'.", track_id, source_id);
-            return CompletableFuture.completedFuture(Optional.empty());
-        }
-
-        return source.loadTrack(track_id).thenApply(load -> {
-            synchronized (TrackLibrary.this) {
-                trackLoads.put(instance_id, load);
-                return Optional.of(new Ticket(instance_id, load));
-            }
-        });
-    }
-
-    public Ticket newReference(Ticket ticket) {
-        return new Ticket(ticket.getTrackInstanceId(), ticket.trackLoad);
-    }
-
-    public Set<String> getAvailableTracks() {
-        return loadPreferences.keySet();
-    }
-
-    public @NotNull Map<String, TrackSource> getSources() {
-        return Collections.unmodifiableMap(sources);
-    }
-
-    public @NotNull Map<UUID, TrackLoad> getTrackLoads() {
-        return Collections.unmodifiableMap(trackLoads);
-    }
-
-    public @NotNull Map<UUID, Integer> getRefCounts() {
-        return Collections.unmodifiableMap(refCounts);
-    }
-
-    public class Ticket {
-        private final UUID trackInstanceId;
-        private final TrackLoad trackLoad;
-
-        private State state = State.LOADING;
-
-        Ticket(UUID trackId, TrackLoad trackLoad) {
-            this.trackInstanceId = trackId;
-            this.trackLoad = trackLoad;
-
-            tickets.add(this);
-            refCounts.merge(trackId, 1, Integer::sum);
-
-            if (trackLoad.fullyLoaded().isDone() && !trackLoad.fullyLoaded().isCompletedExceptionally()) {
-                state = State.LOADED;
-                return;
-            }
-
-            trackLoad.fullyLoaded().whenComplete((_, throwable) -> {
-                if (throwable != null) {
-                    if (throwable instanceof CancellationException) return;
-
-                    log.error("Track load failed", throwable);
-                    return;
-                }
-
-                synchronized (this) {
-                    if (state == State.BURNT) {
-                        return;
-                    }
-                    state = State.LOADED;
-                }
+                tracks.forEach(track -> {
+                    trackLoadPreferences.put(track, trackSource);
+                    trackEnvironments.put(track, environment);
+                });
             });
+        });
+    }
+
+    private LoadTarget environmentLoad(String environment) {
+        TrackSource source = environmentLoadPreferences.get(environment);
+        String target = environmentTargets.get(environment);
+        if (source == null || target == null) {
+            throw new IllegalStateException("Unknown environment '" + environment + "'");
+        }
+        return new LoadTarget(source, target);
+    }
+
+    private CompletableResource<Track> fetchTrack(IntrinsicId track) {
+        final String track_id = track.id();
+        final String environment_name = trackEnvironments.get(track_id);
+        final TrackSource source = trackLoadPreferences.get(track_id);
+        final var load = trackLoads.allocate(new LoadTarget(source, track_id));
+
+        return Track.eventually(
+                load,
+                () -> track.isUnique()
+                        ? maps.allocate(IntrinsicId.unique(environment_name))
+                        : maps.allocate(IntrinsicId.intrinsic(environment_name)),
+                () -> luaFileSystems.allocate(IntrinsicId.intrinsic(environment_name)) // luafs is immutable, will never need unique
+        );
+    }
+
+    private CompletableResource<VirtualTrackInstance> fetchVirtualTrack(IntrinsicId environment) {
+        final var load = trackLoads.allocate(environmentLoad(environment.id()));
+        return VirtualTrackInstance.eventually(load);
+    }
+
+    private CompletableResource<Optional<LuaFileSystem>> fetchLua(IntrinsicId environment) {
+        final TrackSource source = environmentLoadPreferences.get(environment.id());
+        final var load = trackLoads.allocate(environmentLoad(environment.id()));
+        return CompletableResource.wrap(source.loadLua(load.resource()));
+    }
+
+    public record LoadTarget(TrackSource source, String target) {
+        private TrackSource.LoadContext transform() {
+            return source.beginLoad(target);
+        }
+    }
+
+    public class TrackTicket {
+        private final ResourceManager<IntrinsicId, CompletableResource<Track>>.Ticket ticket;
+
+        public TrackTicket(ResourceManager<IntrinsicId, CompletableResource<Track>>.Ticket ticket) {
+            this.ticket = ticket;
         }
 
-        public void promote() {
-            trackLoad.promote();
+        public IntrinsicId id() {
+            return ticket.id();
+        }
+
+        public CompletableFuture<Track> track() {
+            return ticket.resource();
+        }
+
+        public TrackTicket mitosis() {
+            return new TrackTicket(tracks.allocate(ticket));
         }
 
         public void burn() {
-            synchronized (TrackLibrary.this) {
-                if (state == State.BURNT) return;
-                state = State.BURNT;
-                if (!tickets.remove(this)) return;
-
-                int refs = refCounts.getOrDefault(trackInstanceId, 0);
-                if (refs <= 1) {
-                    refCounts.remove(trackInstanceId);
-                    trackLoads.remove(trackInstanceId, trackLoad);
-                    trackLoad.cancel();
-                } else {
-                    refCounts.put(trackInstanceId, refs - 1);
-                }
-            }
-        }
-
-        public UUID getTrackInstanceId() {
-            return trackInstanceId;
-        }
-
-        public State getState() {
-            return state;
-        }
-
-        public CompletableFuture<Track> getTrackMeta() {
-            return trackLoad.metadataLoaded();
-        }
-
-        public CompletableFuture<Void> readyForTeleport() {
-            return trackLoad.spawnLoaded();
-        }
-
-        public enum State {
-            LOADING,
-            LOADED,
-            BURNT
+            ticket.burn();
         }
     }
 }

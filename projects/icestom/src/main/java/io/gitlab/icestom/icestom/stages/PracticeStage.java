@@ -25,8 +25,8 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
 
     private PracticeState state = PracticeState.PRACTICE;
 
-    public PracticeStage(String stageName, TrackLibrary.Ticket ticket, Track track) {
-        super(ticket, track);
+    public PracticeStage(String stageName, LoadedTrackBundle loadedTrackBundle) {
+        super(loadedTrackBundle);
         this.stageName = stageName;
     }
 
@@ -40,7 +40,7 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
         }
 
 
-        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new PracticeStage(name, ticket, track));
+        return TrackEventStage.withTrackTicket(track_id, bundle -> new PracticeStage(name, bundle));
     }
 
     private void endPractice() {

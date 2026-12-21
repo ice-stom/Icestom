@@ -1,4 +1,4 @@
-package io.gitlab.icestom.icestom.track;
+package io.gitlab.icestom.icestom.track.converter;
 
 import io.gitlab.icestom.stomtrack.type.Location;
 import net.minestom.server.coordinate.Pos;

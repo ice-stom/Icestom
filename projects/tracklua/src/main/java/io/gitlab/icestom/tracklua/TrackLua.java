@@ -172,6 +172,11 @@ public class TrackLua implements Closeable {
 
         Path entrypoint = handle.getFileSystem().root().resolve(trackId + ".luau");
 
+        if (!Files.exists(entrypoint)) {
+            close();
+            return;
+        }
+
         byte[] bytecode;
         try {
             bytecode = compiler.compile(Files.readAllBytes(entrypoint));

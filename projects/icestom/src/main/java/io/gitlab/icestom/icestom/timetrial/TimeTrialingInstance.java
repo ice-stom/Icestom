@@ -101,8 +101,8 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements Spawn {
     private final TimetrialLeaderboard leaderboard;
 
 
-    public TimeTrialingInstance(TrackLibrary.Ticket ticket, Track track) {
-        super(ticket, track);
+    public TimeTrialingInstance(LoadedTrackBundle loadedTrackBundle) {
+        super(loadedTrackBundle);
 
         eventNode().addListener(PlayerInputEvent.class, event -> {
             if (!event.hasPressedShiftKey()) return;
@@ -131,6 +131,10 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements Spawn {
             final ItemStack itemStack = event.getItemStack();
 
             if (itemStack == RESET_ITEM) {
+                Boat boat = getBoat(player);
+
+                if (boat != null && boat.getPosition().distanceSquared(track.getSpawnLocation()) < 1e-4) return;
+
                 resetPlayer(player);
             } else if (itemStack == BOAT_ITEM) {
                 BoatCommand.spawnBoat(player);

@@ -12,7 +12,7 @@ public class LuaMutableTrackInstance extends LuaInstanceContainer {
     public LuaMutableTrackInstance(TrackInstance instance) {
         super(instance.getInstanceContainer());
 
-        writeable = IceStom.getInstance().getTrackLibrary().isExclusive(instance.getTicket().getTrackInstanceId());
+        writeable = instance.getTicket().id().isUnique();
     }
 
     @Override

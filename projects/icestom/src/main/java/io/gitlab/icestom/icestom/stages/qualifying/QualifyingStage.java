@@ -48,8 +48,8 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
 
     public record Rules(int durationTicks, int lapLimit, LapRanking ranking, ResetMode resetMode) {}
 
-    protected QualifyingStage(String stageName, TrackLibrary.Ticket ticket, Track track, Rules rules) {
-        super(ticket, track);
+    protected QualifyingStage(String stageName, LoadedTrackBundle loadedTrackBundle, Rules rules) {
+        super(loadedTrackBundle);
 
         this.stageName = stageName;
         this.rules = rules;
@@ -69,7 +69,7 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
 
             validate(rules);
 
-            return TrackEventStage.withTrackTicket(trackId, (ticket, track) -> new QualifyingStage(name, ticket, track, rules));
+            return TrackEventStage.withTrackTicket(trackId, bundle -> new QualifyingStage(name, bundle, rules));
         } catch (InvalidStageArgumentsException e) {
             return CompletableFuture.failedFuture(e);
         }

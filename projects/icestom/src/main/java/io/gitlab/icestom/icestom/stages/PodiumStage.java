@@ -47,8 +47,8 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
 
     private PodiumState state = PodiumState.INIT;
 
-    public PodiumStage(String stageName, TrackLibrary.Ticket ticket, Track track) {
-        super(ticket, track);
+    public PodiumStage(String stageName, LoadedTrackBundle loadedTrackBundle) {
+        super(loadedTrackBundle);
         this.stageName = stageName;
 
         eventNode().addListener(PlayerUseItemEvent.class, event -> {
@@ -214,7 +214,7 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
             return CompletableFuture.failedFuture(new InvalidStageArgumentsException("'track' isn't a string"));
         }
 
-        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new PodiumStage(name, ticket, track));
+        return TrackEventStage.withTrackTicket(track_id, bundle -> new PodiumStage(name, bundle));
     }
 
     @Override

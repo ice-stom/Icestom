@@ -4,7 +4,6 @@ import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.command.helper.FuzzyFinder;
 import io.gitlab.icestom.icestom.command.helper.Permissions;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
-import io.gitlab.icestom.icestom.instance.Transferable;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialManager;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;

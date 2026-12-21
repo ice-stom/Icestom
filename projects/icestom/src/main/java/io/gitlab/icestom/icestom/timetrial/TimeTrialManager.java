@@ -2,22 +2,20 @@ package io.gitlab.icestom.icestom.timetrial;
 
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
+import io.gitlab.icestom.icestom.instance.TrackInstance;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
+import io.gitlab.icestom.icestom.util.IntrinsicId;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 public class TimeTrialManager {
-    private static final Logger log = LoggerFactory.getLogger(TimeTrialManager.class);
 
-    private final Map<String, CompletableFuture<TrackLibrary.Ticket>> loadTickets = new HashMap<>();
+    private final Map<String, TrackLibrary.TrackTicket> loadTickets = new HashMap<>();
     private final Map<String, CompletableFuture<TimeTrialingInstance>> instances = new HashMap<>();
 
     private final Map<String, Integer> ttRefs = new HashMap<>();
@@ -36,94 +34,102 @@ public class TimeTrialManager {
             if (f == null || !f.isDone() || f.isCompletedExceptionally() || f.join() != instance) return;
 
             instances.remove(id);
-            var load = loadTickets.remove(id);
+            TrackLibrary.TrackTicket load = loadTickets.remove(id);
 
             for (Player player : instance.getPlayers()) {
                 player.setInstance((Instance) IceStom.getInstance().getSpawnInstance());
             }
-            instance.getTicket().burn();
+
+            TrackLibrary.TrackTicket instanceTicket = instance.getTicket();
+            instanceTicket.burn();
             MinecraftServer.getInstanceManager().unregisterInstance(instance);
-            if (load != null) load.thenAccept(TrackLibrary.Ticket::burn);
+            if (load != null && load != instanceTicket) load.burn();
         }
     }
 
-    // create a tt ticket and create a loadTicket if there isn't already one
-    private CompletableFuture<Ticket> makeTicket(String trackId) {
-        final CompletableFuture<TrackLibrary.Ticket> load;
+    private Ticket makeTicket(String trackId) {
         synchronized (lock) {
-            CompletableFuture<TrackLibrary.Ticket> existing = loadTickets.get(trackId);
-            if (existing == null) {
-                CompletableFuture<TrackLibrary.Ticket> fresh = IceStom.getInstance().getTrackLibrary()
-                        .loadTrack(trackId)
-                        .thenApply(opt -> opt.orElseThrow(() -> new IllegalArgumentException("Failed to load track")));
-                loadTickets.put(trackId, fresh);   // put first, so a synchronous failure still gets evicted
-                fresh.whenComplete((t, e) -> {
-                    if (e != null) synchronized (lock) { loadTickets.remove(trackId, fresh); }
-                });
-                existing = fresh;
-            }
-            load = existing;
-        }
-
-        return load.thenCompose(loadTicket -> {
-            synchronized (lock) {
-                if (loadTickets.get(trackId) != load) {
-                    return makeTicket(trackId);
-                }
-                @Nullable CompletableFuture<TimeTrialingInstance> inst = instances.get(trackId);
-
-                if (inst == null) {
-                    inst = loadTicket.getTrackMeta().thenApply(track -> {
+            TrackLibrary.TrackTicket loadTicket = loadTickets.get(trackId);
+            if (loadTicket == null) {
+                final TrackLibrary.TrackTicket fresh = IceStom.getInstance().getTrackLibrary()
+                        .loadTrack(IntrinsicId.intrinsic(trackId))
+                        .orElseThrow(() -> new IllegalArgumentException("Failed to load track"));
+                loadTickets.put(trackId, fresh);
+                fresh.track().whenComplete((t, e) -> {
+                    if (e != null) {
                         synchronized (lock) {
-                            TimeTrialingInstance created = new ManagedTimetrialInstance(loadTicket, track);
-                            weakInstances.add(created);
-                            MinecraftServer.getInstanceManager().registerSharedInstance(created);
-                            created.initialize();
-                            return created;
+                            if (loadTickets.remove(trackId, fresh)) fresh.burn();
                         }
-                    });
-                    instances.put(trackId, inst);
-                }
-
-                return CompletableFuture.completedFuture(new Ticket(trackId, loadTicket, inst));
+                    }
+                });
+                loadTicket = fresh;
             }
-        });
+
+            CompletableFuture<TimeTrialingInstance> inst = instances.get(trackId);
+            if (inst == null) {
+                final TrackLibrary.TrackTicket lt = loadTicket;
+                final CompletableFuture<TimeTrialingInstance> created = lt.track().thenApply(track -> {
+                    synchronized (lock) {
+                        // this should be instant as we're already holding a ref
+                        TrackInstance.LoadedTrackBundle clone = TrackInstance.LoadedTrackBundle.fullLoadTrack(lt.mitosis()).join();
+
+                        TimeTrialingInstance instance = new ManagedTimetrialInstance(clone);
+                        weakInstances.add(instance);
+                        MinecraftServer.getInstanceManager().registerSharedInstance(instance);
+                        instance.initialize();
+                        return instance;
+                    }
+                });
+                instances.put(trackId, created);
+                created.whenComplete((i, e) -> {
+                    if (e != null) synchronized (lock) { instances.remove(trackId, created); }
+                });
+                inst = created;
+            }
+
+            return new Ticket(trackId, loadTicket, inst);
+        }
     }
 
     // can only return tt tickets that a player can actually use (e.g: boatutils is checked)
     public CompletableFuture<Ticket> requestTimeTrial(@NotNull Player player, @NotNull String trackId) {
+        final Ticket ticket;
         synchronized (lock) {
             Ticket existing = ttTickets.get(player);
             if (existing != null && !existing.burnt && trackId.equals(existing.trackId)) {
                 return CompletableFuture.completedFuture(existing);
             }
+            try {
+                ticket = makeTicket(trackId);
+            } catch (IllegalArgumentException e) {
+                return CompletableFuture.failedFuture(e);
+            }
         }
 
-        return makeTicket(trackId).thenCompose(ticket -> ticket.trackTicket.getTrackMeta().thenApply(track -> {
+        return ticket.trackTicket.track().thenCompose(track -> {
             if (!track.getOpenBoatUtilsPackets().isEmpty()
                     && ((IceStomPlayer) player).getOpenBoatUtilsVersion() == null) {
                 throw new IllegalStateException("This track requires OpenBoatUtils");
             }
             if (!player.isOnline()) throw new IllegalStateException("Player left");
 
-            ticket.trackTicket.promote();
-
-            synchronized (lock) {
-                Ticket previous = ttTickets.get(player);
-                if (previous != null && !previous.burnt && previous.trackId.equals(trackId)) {
-                    ticket.burn();
-                    return previous;
+            return ticket.instance.thenApply(instance -> {
+                synchronized (lock) {
+                    Ticket previous = ttTickets.get(player);
+                    if (previous != null && !previous.burnt && previous.trackId.equals(trackId)) {
+                        ticket.burn();
+                        return previous;
+                    }
+                    ttTickets.put(player, ticket);
+                    if (previous != null) previous.burn();
                 }
-                ttTickets.put(player, ticket);
-                if (previous != null) previous.burn();
-            }
-            return ticket;
+                return ticket;
+            });
         }).whenComplete((t, e) -> {
             if (e != null) {
-                log.warn("Time trial request for {} failed", trackId, e);
                 ticket.burn();
             }
-        }));
+        });
     }
 
     public void release(Player player) {
@@ -139,42 +145,33 @@ public class TimeTrialManager {
         return ttRefs;
     }
 
-    public class Ticket {
-        public boolean burnt = false;
+    public final class Ticket {
+        final String trackId;
+        final TrackLibrary.TrackTicket trackTicket;
+        final CompletableFuture<TimeTrialingInstance> instance;
+        boolean burnt;
 
-        private final String trackId;
-        private final TrackLibrary.Ticket trackTicket;
-        private final CompletableFuture<TimeTrialingInstance> instance;
-
-        Ticket(String trackId, TrackLibrary.Ticket trackTicket, CompletableFuture<TimeTrialingInstance> instance) {
+        private Ticket(String trackId, TrackLibrary.TrackTicket trackTicket,
+                       CompletableFuture<TimeTrialingInstance> instance) {
             this.trackId = trackId;
             this.trackTicket = trackTicket;
             this.instance = instance;
-
             ttRefs.merge(trackId, 1, Integer::sum);
         }
 
+        public CompletableFuture<TimeTrialingInstance> instance() {
+            return instance;
+        }
+
         public void burn() {
+            boolean unreferenced;
             synchronized (lock) {
                 if (burnt) return;
                 burnt = true;
-                ttRefs.computeIfPresent(trackId, (_, refs) -> refs <= 1 ? null : refs - 1);
+                ttRefs.merge(trackId, -1, (a, b) -> a + b == 0 ? null : a + b);
+                unreferenced = !ttRefs.containsKey(trackId);
             }
-        }
-
-        public TrackLibrary.Ticket getTrackTicket() {
-            return trackTicket;
-        }
-
-        public String getTrackId() {
-            return trackId;
-        }
-
-        public CompletableFuture<TimeTrialingInstance> instance() {
-            return instance.thenApply(instance1 -> {
-                trackTicket.readyForTeleport().join();
-                return instance1;
-            });
+            if (unreferenced) instance.thenAccept(TimeTrialManager.this::unprovisionInstance);
         }
     }
 }

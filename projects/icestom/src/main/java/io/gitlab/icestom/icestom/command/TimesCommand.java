@@ -6,6 +6,7 @@ import io.gitlab.icestom.icestom.instance.TrackInstance;
 import io.gitlab.icestom.icestom.timetrial.lap.TimeTrialResult;
 import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
+import io.gitlab.icestom.icestom.util.IntrinsicId;
 import io.gitlab.icestom.icestom.util.TextFormatter;
 import io.gitlab.icestom.icestom.util.UsernameCache;
 import net.kyori.adventure.text.Component;
@@ -24,6 +25,7 @@ import net.minestom.server.entity.Player;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
 public class TimesCommand extends Command {
@@ -73,18 +75,18 @@ public class TimesCommand extends Command {
             return;
         }
 
-        trackLibrary.loadTrack(track_id).thenAccept(optionalTicket -> {
-            if (optionalTicket.isEmpty()) {
-                commandSender.sendMessage(Component.translatable("command.generic.unknown_track", Component.text(track_id)));
-                return;
-            }
+        Optional<TrackLibrary.TrackTicket> optionalTicket = trackLibrary.loadTrack(IntrinsicId.intrinsic(track_id));
 
-            TrackLibrary.Ticket ticket = optionalTicket.get();
+        if (optionalTicket.isEmpty()){
+            commandSender.sendMessage(Component.translatable("command.generic.unknown_track", Component.text(track_id)));
+            return;
+        }
 
-            ticket.getTrackMeta().thenAccept(track -> {
-                ticket.burn();
-                sendTimes(commandSender, track, page);
-            });
+        TrackLibrary.TrackTicket ticket = optionalTicket.get();
+
+        ticket.track().thenAccept(track -> {
+            ticket.burn();
+            sendTimes(commandSender, track, page);
         });
     }
 

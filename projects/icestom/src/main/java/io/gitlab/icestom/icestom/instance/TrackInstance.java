@@ -5,7 +5,6 @@ import io.github.openboatutils.protocol.OBUPacket;
 import io.github.openboatutils.protocol.channels.OBUContextPacket;
 import io.github.openboatutils.protocol.channels.OBUSettingsPacket;
 import io.gitlab.icestom.icestom.IceStom;
-import io.gitlab.icestom.icestom.config.IceStomConfig;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import io.gitlab.icestom.icestom.instance.proxy.LuaTrackImpl;
@@ -16,6 +15,7 @@ import io.gitlab.icestom.icestom.track.colliders.InsideCollider;
 import io.gitlab.icestom.icestom.track.event.TrackRegionEnterEvent;
 import io.gitlab.icestom.icestom.track.event.TrackTriggerPassEvent;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
+import io.gitlab.icestom.icestom.track.library.VirtualTrackInstance;
 import io.gitlab.icestom.icestom.ui.event.GenericErrorMessageEvent;
 import io.gitlab.icestom.icestom.util.BatchQueue;
 import io.gitlab.icestom.protocol.ISChannel;
@@ -41,7 +41,6 @@ import net.minestom.server.event.player.PlayerBlockBreakEvent;
 import net.minestom.server.event.player.PlayerBlockPlaceEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.instance.Instance;
-import net.minestom.server.instance.LightingChunk;
 import net.minestom.server.network.packet.client.play.ClientVehicleMovePacket;
 import net.minestom.server.network.packet.server.common.PluginMessagePacket;
 import org.jetbrains.annotations.Nullable;
@@ -52,6 +51,7 @@ import org.slf4j.LoggerFactory;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writePacket;
@@ -69,8 +69,8 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
             .build()
             .toByteArray();
 
+    protected final TrackLibrary.TrackTicket ticket;
     protected final Track track;
-    private final TrackLibrary.Ticket ticket;
 
     private final BatchQueue<TickLocation> movementBatchQueue = new BatchQueue<>();
     private final Map<UUID, Integer> ticks = new ConcurrentHashMap<>();
@@ -83,24 +83,43 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
 
     protected final @Nullable TrackLua lua;
 
-    protected TrackInstance(TrackLibrary.Ticket ticket, Track track) {
-        super(UUID.randomUUID(), track.getMap());
+    public record LoadedTrackBundle(
+            TrackLibrary.TrackTicket ticket,
+            Track track,
+            VirtualTrackInstance map,
+            Optional<LuaFileSystem> luaFileSystem
+    ) {
+        public static CompletableFuture<LoadedTrackBundle> fullLoadTrack(TrackLibrary.TrackTicket ticket) {
+            return CompletableFuture.supplyAsync(() -> {
+                    Track loadedTrack = ticket.track().join();
 
-        this.ticket = ticket;
-        this.track = track;
+                    return fullLoadTrack(ticket, loadedTrack).join();
+            });
+        }
 
-        setChunkSupplier(LightingChunk::new);
+        public static CompletableFuture<LoadedTrackBundle> fullLoadTrack(TrackLibrary.TrackTicket ticket, Track loadedTrack) {
+            return CompletableFuture.supplyAsync(() -> new LoadedTrackBundle(
+                    ticket,
+                    loadedTrack,
+                    loadedTrack.getMap().join(),
+                    loadedTrack.getLuaFileSystem().join()
+            ));
+        }
+    }
+
+    protected TrackInstance(LoadedTrackBundle bundle) {
+        super(UUID.randomUUID(), bundle.map);
+
+        this.ticket = bundle.ticket;
+        this.track = bundle.track;
 
         TrackLua trackLua = null;
-        if (IceStomConfig.getConfig().icestom.experimental_enable_tracklua) {
-            LuaFileSystem fs = track.getLuaFileSystem();
 
-            if (fs != null) {
-                try {
-                    trackLua = new TrackLua(new LuaTrackImpl(this));
-                } catch (LuauCompileException | IOException e) {
-                    log.error("Failed to load track lua!", e);
-                }
+        if (bundle.luaFileSystem.isPresent()) {
+            try {
+                trackLua = new TrackLua(new LuaTrackImpl(this, bundle.luaFileSystem.get()));
+            } catch (LuauCompileException | IOException e) {
+                log.error("Failed to load track lua!", e);
             }
         }
 
@@ -110,7 +129,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
         eventNode().addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
 
         eventNode().addListener(InstanceRegisterEvent.class, event -> {
-            track.getMap().onNewDisplayEntity(nbt -> {
+            bundle.map.onNewDisplayEntity(nbt -> {
                 String id = nbt.getString("id");
 
                 Entity entity = switch (id) {
@@ -243,7 +262,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
     protected abstract void handleMovements(List<TickLocation> movements);
     protected abstract boolean shouldTrackPlayer(Player player);
 
-    public TrackLibrary.Ticket getTicket() {
+    public TrackLibrary.TrackTicket getTicket() {
         return ticket;
     }
 

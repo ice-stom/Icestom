@@ -25,6 +25,7 @@ import io.gitlab.icestom.icestom.ui.event.GenericMessageEvent;
 import io.gitlab.icestom.icestom.ui.event.GenericWarningMessageEvent;
 import io.gitlab.icestom.icestom.ui.event.MessageEvent;
 import io.gitlab.icestom.icestom.util.TextFormatter;
+import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
@@ -35,6 +36,7 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.translation.Argument;
 import net.kyori.adventure.title.Title;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.adventure.AdventurePacketConvertor;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.instance.InstanceTickEvent;
@@ -240,16 +242,18 @@ public class VanillaInterface implements InterfaceProvider {
 
             boolean is_full_run = track.isLastCheckpoint(result.splits().size() - 1);
 
+            Audience audience = Audience.audience(MinecraftServer.getConnectionManager().getOnlinePlayers());
+
             if (is_full_run) {
                 if (best == null || result.splits().size() > best.splits().size()) {
-                    player.sendMessage(Component.translatable(
+                    audience.sendMessage(Component.translatable(
                             "message.timetrial.record_first_completion",
                             Argument.component("player", player.getName()),
                             Argument.component("track", track.getName()),
                             Argument.component("time", TextFormatter.getTime(result.getTime()))
                     ));
                 } else {
-                    player.sendMessage(Component.translatable(
+                    audience.sendMessage(Component.translatable(
                             "message.timetrial.record",
                             Argument.component("player", player.getName()),
                             Argument.component("track", track.getName()),
@@ -260,7 +264,7 @@ public class VanillaInterface implements InterfaceProvider {
                 }
             } else {
                 if (best == null || result.splits().size() > best.splits().size()) {
-                    player.sendMessage(Component.translatable(
+                    audience.sendMessage(Component.translatable(
                             "message.timetrial.record_first_checkpoint",
                             Argument.component("player", player.getName()),
                             Argument.component("track", track.getName()),
@@ -268,7 +272,7 @@ public class VanillaInterface implements InterfaceProvider {
                             Argument.component("time", TextFormatter.getTime(result.getTime()))
                     ));
                 } else {
-                    player.sendMessage(Component.translatable(
+                    audience.sendMessage(Component.translatable(
                             "message.timetrial.record_checkpoint_improvement",
                             Argument.component("player", player.getName()),
                             Argument.component("track", track.getName()),

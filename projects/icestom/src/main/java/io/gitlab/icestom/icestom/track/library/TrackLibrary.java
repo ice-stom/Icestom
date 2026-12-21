@@ -87,10 +87,20 @@ public class TrackLibrary {
         sources.forEach((id, trackSource) -> {
             log.info("Indexing source '{}' [{}]", id, trackSource.getClass().getSimpleName());
 
+            var index = trackSource.indexTracks();
+
+            log.info("idx: {}", index);
+
             // TODO: make this smarter
-            trackSource.indexTracks().forEach((environment, tracks) -> {
+            index.forEach((environment, tracks) -> {
                 environmentLoadPreferences.put(environment, trackSource);
-                tracks.stream().findFirst().ifPresent(t -> environmentTargets.put(environment, t));
+
+                String primaryTarget = tracks.contains(environment)
+                        ? environment
+                        : tracks.stream().findFirst().orElse(null);
+                if (primaryTarget != null) {
+                    environmentTargets.put(environment, primaryTarget);
+                }
 
                 tracks.forEach(track -> {
                     trackLoadPreferences.put(track, trackSource);
@@ -106,14 +116,23 @@ public class TrackLibrary {
         if (source == null || target == null) {
             throw new IllegalStateException("Unknown environment '" + environment + "'");
         }
-        return new LoadTarget(source, target);
+        return new LoadTarget(source, environment, target);
     }
+
+    private LoadTarget trackContextLoad(String trackId) {
+        String environment = trackEnvironments.get(trackId);
+        TrackSource source = trackLoadPreferences.get(trackId);
+        if (environment == null || source == null) {
+            throw new IllegalStateException("Unknown track '" + trackId + "'");
+        }
+        return new LoadTarget(source, environment, trackId);
+    }
+
 
     private CompletableResource<Track> fetchTrack(IntrinsicId track) {
         final String track_id = track.id();
         final String environment_name = trackEnvironments.get(track_id);
-        final TrackSource source = trackLoadPreferences.get(track_id);
-        final var load = trackLoads.allocate(new LoadTarget(source, track_id));
+        final var load = trackLoads.allocate(trackContextLoad(track_id));
 
         return Track.eventually(
                 load,
@@ -130,12 +149,12 @@ public class TrackLibrary {
     }
 
     private CompletableResource<Optional<LuaFileSystem>> fetchLua(IntrinsicId environment) {
-        final TrackSource source = environmentLoadPreferences.get(environment.id());
-        final var load = trackLoads.allocate(environmentLoad(environment.id()));
-        return CompletableResource.wrap(source.loadLua(load.resource()));
+        final LoadTarget loadTarget = environmentLoad(environment.id());
+        final var load = trackLoads.allocate(loadTarget);
+        return CompletableResource.wrap(loadTarget.source().loadLua(load.resource()));
     }
 
-    public record LoadTarget(TrackSource source, String target) {
+    public record LoadTarget(TrackSource source, String environment, String target) {
         private TrackSource.LoadContext transform() {
             return source.beginLoad(target);
         }

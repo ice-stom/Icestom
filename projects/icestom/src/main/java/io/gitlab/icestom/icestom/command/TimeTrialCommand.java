@@ -25,18 +25,15 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
+
+import static io.gitlab.icestom.icestom.track.library.TrackLibrary.checkFilter;
 
 public class TimeTrialCommand extends Command {
 
     private static final Logger log = LoggerFactory.getLogger(TimeTrialCommand.class);
 
-    private static final String PERMISSION_BYPASS_FILTER = "icestom.timetrial.bypass_filter";
-
     private final TimeTrialManager timeTrialManager = IceStom.getInstance().getTimeTrialManager();
     private final TrackLibrary trackLibrary = IceStom.getInstance().getTrackLibrary();
-
-    private static TrackFilter trackFilter = (track_id, player) -> TrackFilter.Result.ALLOW;
 
     public TimeTrialCommand() {
         super("timetrial", "tt");
@@ -117,17 +114,6 @@ public class TimeTrialCommand extends Command {
                         Component.text("${track_description}", NamedTextColor.GRAY)
                 )
         ));
-    }
-
-    public static @NotNull TrackFilter.Result checkFilter(String track_id, CommandSender commandSender) {
-        if (!(commandSender instanceof IceStomPlayer player) || player.hasPermission(PERMISSION_BYPASS_FILTER).explicitlyAllowed()) {
-            return TrackFilter.Result.ALLOW;
-        }
-        return trackFilter.apply(track_id, player);
-    }
-
-    public static void updateFilter(Function<TrackFilter, TrackFilter> updater) {
-        trackFilter = updater.apply(trackFilter);
     }
 
     @FunctionalInterface

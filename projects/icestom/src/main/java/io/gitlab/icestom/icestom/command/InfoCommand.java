@@ -1,9 +1,11 @@
 package io.gitlab.icestom.icestom.command;
 
 import io.gitlab.icestom.icestom.IceStom;
+import io.gitlab.icestom.icestom.command.helper.FuzzyFinder;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import io.gitlab.icestom.icestom.util.IntrinsicId;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.translation.Argument;
 import net.minestom.server.command.CommandSender;
 import net.minestom.server.command.builder.Command;
@@ -15,6 +17,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Optional;
+
+import static io.gitlab.icestom.icestom.track.library.TrackLibrary.checkFilter;
 
 public class InfoCommand extends Command {
 
@@ -83,20 +87,18 @@ public class InfoCommand extends Command {
     }
 
     private void suggestionCallback(CommandSender commandSender, CommandContext commandContext, Suggestion suggestion) {
-        String input = Arrays.stream(commandContext.getInput().split(" ")).toList().getLast().toLowerCase();
+        String input = Arrays.stream(commandContext.getInput().split(" ", -1))
+                .toList().getLast().toLowerCase();
 
-        trackLibrary.getAvailableTracks()
-                .stream()
-                .filter(track -> input.isBlank() || input.charAt(0) == 0 || track.toLowerCase().startsWith(input))
-                .sorted(String.CASE_INSENSITIVE_ORDER)
-                .limit(20)
-                .forEach(track ->
-                        suggestion.addEntry(
-                                new SuggestionEntry(
-                                        track,
-                                        Component.text("Hello World")
-                                )
-                        )
-                );
+        FuzzyFinder.fzf(trackLibrary.getAvailableTracks()
+                        .stream()
+                        .filter(track -> checkFilter(track, commandSender) != TimeTrialCommand.TrackFilter.Result.HIDE)
+                        .sorted(String.CASE_INSENSITIVE_ORDER),
+                input, 10).forEach(track -> suggestion.addEntry(
+                new SuggestionEntry(
+                        track,
+                        Component.text("${track_description}", NamedTextColor.GRAY)
+                )
+        ));
     }
 }

@@ -1,12 +1,16 @@
 package io.gitlab.icestom.icestom.track.library;
 
+import io.gitlab.icestom.icestom.command.TimeTrialCommand;
 import io.gitlab.icestom.icestom.config.IceStomConfig;
+import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.library.source.FileSystemSource;
 import io.gitlab.icestom.icestom.track.library.source.TrackSource;
 import io.gitlab.icestom.icestom.util.IntrinsicId;
 import io.gitlab.icestom.icestom.util.ResourceManager;
 import io.gitlab.icestom.tracklua.LuaFileSystem;
+import net.minestom.server.command.CommandSender;
+import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +25,9 @@ public class TrackLibrary {
     private static final Map<String, Function<URI, TrackSource>> registry = Map.of(
             "file", FileSystemSource::new
     );
+
+    private static final String PERMISSION_BYPASS_FILTER = "icestom.timetrial.bypass_filter";
+    private static TimeTrialCommand.TrackFilter trackFilter = (track_id, player) -> TimeTrialCommand.TrackFilter.Result.ALLOW;
 
     private final ResourceManager<IntrinsicId, CompletableResource<Track>> tracks = new ResourceManager<>(this::fetchTrack);
     private final ResourceManager<IntrinsicId, CompletableResource<VirtualTrackInstance>> maps = new ResourceManager<>(this::fetchVirtualTrack);
@@ -152,6 +159,17 @@ public class TrackLibrary {
         final LoadTarget loadTarget = environmentLoad(environment.id());
         final var load = trackLoads.allocate(loadTarget);
         return CompletableResource.wrap(loadTarget.source().loadLua(load.resource()));
+    }
+
+    public static void setTrackFilter(TimeTrialCommand.TrackFilter trackFilter) {
+        TrackLibrary.trackFilter = trackFilter;
+    }
+
+    public static @NotNull TimeTrialCommand.TrackFilter.Result checkFilter(String track_id, CommandSender commandSender) {
+        if (!(commandSender instanceof IceStomPlayer player) || player.hasPermission(PERMISSION_BYPASS_FILTER).explicitlyAllowed()) {
+            return TimeTrialCommand.TrackFilter.Result.ALLOW;
+        }
+        return trackFilter.apply(track_id, player);
     }
 
     public record LoadTarget(TrackSource source, String environment, String target) {

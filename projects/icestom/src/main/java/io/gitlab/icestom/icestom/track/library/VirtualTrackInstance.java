@@ -6,6 +6,7 @@ import io.gitlab.icestom.icestom.util.ResourceManager;
 import io.gitlab.icestom.stomtrack.EnvironmentFile;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.nbt.CompoundBinaryTag;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.instance.InstanceContainer;
 import org.intellij.lang.annotations.Subst;
 
@@ -25,8 +26,10 @@ public class VirtualTrackInstance extends InstanceContainer implements ResourceM
         @Subst("track/") String dim_key = "track/" + environment;
 
         super(
+                MinecraftServer.getRegistries(),
                 UUID.randomUUID(),
                 getDimensionKey(environmentFile),
+                null,
                 Key.key(IceStom.NAMESPACE, dim_key)
         );
     }

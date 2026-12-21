@@ -1,6 +1,7 @@
 package io.gitlab.icestom.icestom.command;
 
 import io.gitlab.icestom.icestom.IceStom;
+import io.gitlab.icestom.icestom.command.helper.FuzzyFinder;
 import io.gitlab.icestom.icestom.command.helper.Permissions;
 import io.gitlab.icestom.icestom.instance.TrackInstance;
 import io.gitlab.icestom.icestom.timetrial.lap.TimeTrialResult;
@@ -27,6 +28,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+
+import static io.gitlab.icestom.icestom.track.library.TrackLibrary.checkFilter;
 
 public class TimesCommand extends Command {
 
@@ -65,7 +68,7 @@ public class TimesCommand extends Command {
     }
 
     private void sendTimes(CommandSender commandSender, String track_id, int page) {
-        TimeTrialCommand.TrackFilter.Result result = TimeTrialCommand.checkFilter(track_id, commandSender);
+        TimeTrialCommand.TrackFilter.Result result = checkFilter(track_id, commandSender);
 
         if (result == TimeTrialCommand.TrackFilter.Result.DENY) {
             commandSender.sendMessage(Component.translatable("command.times.deny_track", Component.text(track_id)));
@@ -155,14 +158,18 @@ public class TimesCommand extends Command {
     }
 
     private void suggestionCallback(CommandSender commandSender, CommandContext commandContext, Suggestion suggestion) {
-        String input = Arrays.stream(commandContext.getInput().split(" ")).toList().getLast().toLowerCase();
+        String input = Arrays.stream(commandContext.getInput().split(" ", -1))
+                .toList().getLast().toLowerCase();
 
-        trackLibrary.getAvailableTracks()
-                .stream()
-                .filter(track -> TimeTrialCommand.checkFilter(track, commandSender) != TimeTrialCommand.TrackFilter.Result.HIDE)
-                .filter(track -> input.isBlank() || input.charAt(0) == 0 || track.toLowerCase().startsWith(input))
-                .sorted(String.CASE_INSENSITIVE_ORDER)
-                .limit(20)
-                .forEach(track -> suggestion.addEntry(new SuggestionEntry(track)));
+        FuzzyFinder.fzf(trackLibrary.getAvailableTracks()
+                        .stream()
+                        .filter(track -> checkFilter(track, commandSender) != TimeTrialCommand.TrackFilter.Result.HIDE)
+                        .sorted(String.CASE_INSENSITIVE_ORDER),
+                input, 10).forEach(track -> suggestion.addEntry(
+                new SuggestionEntry(
+                        track,
+                        Component.text("${track_description}", NamedTextColor.GRAY)
+                )
+        ));
     }
 }

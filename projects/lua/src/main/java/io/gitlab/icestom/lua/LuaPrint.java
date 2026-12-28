@@ -6,10 +6,12 @@ import net.hollowcube.luau.LuaState;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
+import java.lang.foreign.Arena;
+
 public final class LuaPrint {
     private LuaPrint() {}
 
-    public static void register(LuaState state, Logger logger) {
+    public static void register(LuaState state, Logger logger, Arena arena) {
         int infoRef = -1;
         int base = state.top();
         state.getGlobal("debug");
@@ -47,7 +49,7 @@ public final class LuaPrint {
                 logger.info(sb.toString());
             }
             return 0;
-        }, "print"));
+        }, "print", arena));
         state.setGlobal("print");
     }
 

@@ -10,6 +10,7 @@ import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
 import io.gitlab.icestom.lua.EmptyModuleResolver;
 import io.gitlab.icestom.lua.LuaMethod;
 import io.gitlab.icestom.lua.LuaPrint;
+import io.gitlab.icestom.lua.LuaSandbox;
 import io.gitlab.icestom.lua.UserdataWrapper;
 import net.hollowcube.luau.BuilinLibrary;
 import net.hollowcube.luau.LuaError;
@@ -19,6 +20,7 @@ import net.minestom.server.instance.Instance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
@@ -26,7 +28,8 @@ import static io.gitlab.icestom.lua.UserdataWrapper.erasedClass;
 
 public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent<Participant> {
 
-    private static final LuaState vm;
+    private static final long MEMORY_LIMIT_BYTES = 16L * 1024 * 1024;
+    private static final Duration SCRIPT_TIME = Duration.ofSeconds(5);
     private static final Logger log = LoggerFactory.getLogger(LuaEvent.class);
 
     private static final UserdataWrapper<Result<EventParticipant>> resultUserdataWrapper = new UserdataWrapper<>(erasedClass(Result.class));
@@ -34,8 +37,26 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
     private static final UserdataWrapper<LuaStage> stageUserdataWrapper = new UserdataWrapper<>(erasedClass(LuaStage.class));
     private static final UserdataWrapper<LuaStageFuture> stageFutureUserdataWrapper = new UserdataWrapper<>(erasedClass(LuaStageFuture.class));
 
-    static {
-        vm = LuaState.newState();
+    private final String stageName;
+    private final String filename;
+    private final LuaSandbox sandbox = new LuaSandbox(MEMORY_LIMIT_BYTES, SCRIPT_TIME);
+
+    private LuaState lua;
+    private boolean cleanedUp;
+
+    public LuaEvent(String filename, byte[] bytecode) {
+        this.filename = filename;
+        try {
+            setUp();
+            this.stageName = sandbox.run(() -> load(bytecode));
+        } catch (Throwable t) {
+            sandbox.close();
+            throw t;
+        }
+    }
+
+    private void setUp() {
+        LuaState vm = sandbox.state();
 
         vm.openRequire(new EmptyModuleResolver());
         vm.openLibs(BuilinLibrary.BASE);
@@ -47,27 +68,19 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
         stageFutureUserdataWrapper.register(vm);
 
         vm.newTable();
-
         vm.setReadOnly(-1, true);
         vm.requireRegisterModule("@icestom");
+        vm.pop(1);
+
+        LuaPrint.register(vm, LoggerFactory.getLogger("LuaEvent@" + filename), sandbox.arena());
 
         vm.sandbox();
+
+        lua = vm.newThread();
+        lua.sandboxThread();
     }
 
-    private final String stageName;
-
-    private final LuaState lua;
-    private final int threadRef;
-    private Integer eventFn;
-
-    public LuaEvent(String filename, byte[] bytecode) {
-        lua = vm.newThread();
-        threadRef = vm.ref(-1);
-        vm.pop(1);
-        lua.sandboxThread();
-
-        LuaPrint.register(lua, LoggerFactory.getLogger("LuaEvent@" + filename));
-
+    private String load(byte[] bytecode) {
         lua.load("@" + filename, bytecode);
 
         lua.newTable();
@@ -78,12 +91,9 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
         lua.call(1, 2);
 
         int manifestIndex = lua.absIndex(-2);
-        int eventIndex = lua.absIndex(-1);
-
         final Map<String, Object> manifest = new HashMap<>();
 
         lua.pushNil();
-
         while (lua.next(manifestIndex)) {
             String key = lua.checkString(-2);
 
@@ -92,37 +102,44 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
                 case NUMBER -> lua.toNumber(-1);
                 case INTEGER -> lua.toInteger(-1);
                 case STRING -> lua.toString(-1);
-                default -> throw new InvalidEventManifestException(
-                        "Unsupported type for key " + key
-                );
+                default -> throw new InvalidEventManifestException("Unsupported type for key " + key);
             };
 
             manifest.put(key, value);
-
             lua.pop(1);
         }
 
-        eventFn = lua.ref(eventIndex);
-
-        lua.pop(2);
+        lua.remove(manifestIndex);
 
         Object name = manifest.get("name");
 
         if (name == null) throw new InvalidEventManifestException("Missing 'name'");
         if (!(name instanceof String nameString)) throw new InvalidEventManifestException("'name' isn't a string");
 
-        this.stageName = nameString;
+        return nameString;
+    }
+
+    private EventStage createStage(Key key, Map<String, Object> options) {
+        sandbox.checkCancelled();
+        EventStage stage = sandbox.await(EventStage.makeStage(key, options).thenApply(made -> (EventStage) made));
+        addStage(stage);
+        return stage;
+    }
+
+    List<Result<EventParticipant>> await(CompletableFuture<List<Result<EventParticipant>>> future) {
+        return sandbox.await(future);
+    }
+
+    CompletableFuture<List<Result<EventParticipant>>> beginStage(EventStage stage, List<Result<EventParticipant>> results) {
+        sandbox.checkCancelled();
+        return stage.begin(results);
     }
 
     @LuaMethod("make_stage")
     protected LuaStage makeStage(String key, Map<String, Object> options) {
         Key namespacedKey = Key.key(key);
 
-        EventStage stage = EventStage.makeStage(namespacedKey, options).join();
-
-        addStage(stage);
-
-        return new LuaStage(stage);
+        return new LuaStage(this, createStage(namespacedKey, options));
     }
 
     @LuaMethod("run_heats")
@@ -149,10 +166,9 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
             Map<String, Object> heatOptions = new HashMap<>(options);
             if (heats.size() > 1) heatOptions.put("name", name + " Heat " + (heat + 1));
 
-            EventStage stage = EventStage.makeStage(Key.key(key), heatOptions).join();
-            addStage(stage);
+            EventStage stage = createStage(Key.key(key), heatOptions);
 
-            List<Result<EventParticipant>> finished = stage.begin(entrants).join();
+            List<Result<EventParticipant>> finished = await(beginStage(stage, entrants));
             heatResults.put(heat, finished);
 
             promoted = List.copyOf(finished.subList(0, Math.min(plan.promote(), finished.size())));
@@ -183,49 +199,50 @@ public class LuaEvent<Participant extends EventParticipant> extends IceStomEvent
     }
 
     @Override
-    public CompletableFuture<List<Result<EventParticipant>>> begin(
+    public synchronized CompletableFuture<List<Result<EventParticipant>>> begin(
             List<Result<EventParticipant>> results
     ) {
+        if (futureResultsFuture.isDone()) throw new IllegalStateException("Event already started");
+
         futureResultsFuture.complete(CompletableFuture.supplyAsync(() -> {
-            lua.getRef(eventFn);
-
-            eventUserdataWrapper.push(lua, this);
-
-            resultUserdataWrapper.pushList(
-                    lua,
-                    results
-            );
-
             try {
-                lua.call(2, 1);
-            } catch (LuaError e) {
-                log.error("LuaEvent main failed\n{}", LuaPrint.traceback(lua, e.getMessage()));
-                throw e;
+                return sandbox.run(() -> runScript(results));
+            } finally {
+                sandbox.close();
             }
-
-            List<Result<EventParticipant>> output = resultUserdataWrapper.readList(
-                    lua,
-                    -1
-            );
-
-            lua.pop(1);
-
-            return output;
-        }));
+        }, task -> Thread.ofPlatform().daemon().name("LuaEvent-" + filename).start(task)));
 
         return futureResultsFuture.join();
     }
 
-    @Override
-    public void cleanup() {
-        super.cleanup();
+    private List<Result<EventParticipant>> runScript(List<Result<EventParticipant>> results) {
+        eventUserdataWrapper.push(lua, this);
+        resultUserdataWrapper.pushList(lua, results);
 
-        if (eventFn != null) {
-            lua.unref(eventFn);
-            eventFn = null;
+        try {
+            lua.call(2, 1);
+        } catch (LuaError e) {
+            if (!sandbox.isCancelled()) {
+                log.error("LuaEvent main failed\n{}", LuaPrint.traceback(lua, e.getMessage()));
+            }
+            throw e;
         }
 
-        vm.unref(threadRef);
+        return resultUserdataWrapper.readList(lua, -1);
+    }
+
+    @Override
+    public void cleanup() {
+        synchronized (this) {
+            if (cleanedUp) return;
+            cleanedUp = true;
+        }
+
+        boolean started = futureResultsFuture.isDone();
+
+        if (started) futureResultsFuture.join().completeExceptionally(new EventCancelledException());
+        sandbox.cancel();
+        if (started) super.cleanup();
     }
 
     public static class InvalidEventManifestException extends RuntimeException {

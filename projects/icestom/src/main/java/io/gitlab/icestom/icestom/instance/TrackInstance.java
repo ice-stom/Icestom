@@ -26,7 +26,6 @@ import io.gitlab.icestom.stomtrack.impl.MutableTrackFile;
 import io.gitlab.icestom.tracklua.LuaFileSystem;
 import io.gitlab.icestom.tracklua.TrackLua;
 import io.gitlab.icestom.tracklua.userdata.LuaEventProxy;
-import net.hollowcube.luau.compiler.LuauCompileException;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.nbt.ListBinaryTag;
 import net.kyori.adventure.text.Component;
@@ -54,7 +53,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writePacket;
+import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writeOBUPacket;
 import static io.gitlab.icestom.icestom.util.DisplayEntityConverter.*;
 
 @SuppressWarnings("UnstableApiUsage")
@@ -118,7 +117,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
         if (bundle.luaFileSystem.isPresent()) {
             try {
                 trackLua = new TrackLua(new LuaTrackImpl(this, bundle.luaFileSystem.get()));
-            } catch (LuauCompileException | IOException e) {
+            } catch (IOException e) {
                 log.error("Failed to load track lua!", e);
             }
         }
@@ -212,7 +211,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
 
                     OBUPacket compound = new OBUSettingsPacket.Compound(new OBUSettingsPacket.CompoundPayload(packets));
 
-                    player.sendPacket(writePacket(compound));
+                    player.sendPacket(writeOBUPacket(compound));
                 } catch (IOException _) {}
             }
         }
@@ -248,7 +247,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
         super.release(player);
         removeBoat(player);
         try {
-            player.sendPacket(writePacket(new OBUContextPacket.Reset()));
+            player.sendPacket(writeOBUPacket(new OBUContextPacket.Reset()));
         } catch (IOException _) {}
 
         if (((IceStomPlayer) player).supportsModFeature(MOD_FEATURE_TRACK.toString(), 1)) {

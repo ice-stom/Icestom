@@ -4,6 +4,7 @@ import net.hollowcube.luau.LuaState;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class LuaCodecs {
@@ -42,6 +43,18 @@ public final class LuaCodecs {
         };
         register(double.class, doubleCodec);
         register(Double.class, doubleCodec);
+
+        LuaCodec<Float> floatCodec = new LuaCodec<>() {
+            public Float read(LuaState state, int index) { return (float) state.checkNumber(index); }
+            public void push(LuaState state, Float value) { state.pushNumber(value); }
+        };
+        register(float.class, floatCodec);
+        register(Float.class, floatCodec);
+
+        register(UUID.class, new LuaCodec<UUID>() {
+            public UUID read(LuaState state, int index) { return UUID.fromString(state.checkString(index)); }
+            public void push(LuaState state, UUID value) { state.pushString(value.toString()); }
+        });
 
         register(Map.class, new LuaCodec<>() {
             @Override

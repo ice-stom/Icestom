@@ -13,12 +13,11 @@ public interface Spawn extends Transferable, Resettable {
 
     @Override
     default void acceptTransfer(Player player) {
-        Pos spawn = spawnLocation(player);
-
-        player.setRespawnPoint(spawn);
-        player.teleport(spawn);
+        player.setRespawnPoint(spawnLocation(player));
+        resetPlayer(player);
     }
 
     @Override
-    default void release(Player player) {}
+    default void release(Player player) {
+    }
 }

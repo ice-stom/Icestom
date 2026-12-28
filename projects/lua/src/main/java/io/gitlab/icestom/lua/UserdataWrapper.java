@@ -220,7 +220,12 @@ public class UserdataWrapper<T> implements LuaCodec<T> {
 
         lua.newTable();
         lua.register(library);
+        lua.setReadOnly(-1, true);
         lua.setField(-2, "__index");
+
+        lua.pushString("locked");
+        lua.setField(-2, "__metatable");
+        lua.setReadOnly(-1, true);
 
         lua.pop(1);
     }

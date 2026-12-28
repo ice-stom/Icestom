@@ -11,12 +11,15 @@ public class LuaStageFuture {
 
     private final CompletableFuture<List<Result<EventParticipant>>> future;
 
-    LuaStageFuture(CompletableFuture<List<Result<EventParticipant>>> future) {
+    private final LuaEvent<?> event;
+
+    LuaStageFuture(LuaEvent<?> event, CompletableFuture<List<Result<EventParticipant>>> future) {
+        this.event = event;
         this.future = future;
     }
 
     @LuaMethod
     public List<Result<EventParticipant>> join() {
-        return future.join();
+        return event.await(future);
     }
 }

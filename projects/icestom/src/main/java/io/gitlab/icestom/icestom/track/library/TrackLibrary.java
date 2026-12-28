@@ -96,8 +96,6 @@ public class TrackLibrary {
 
             var index = trackSource.indexTracks();
 
-            log.info("idx: {}", index);
-
             // TODO: make this smarter
             index.forEach((environment, tracks) -> {
                 environmentLoadPreferences.put(environment, trackSource);

@@ -12,17 +12,20 @@ public class LuaStage {
 
     private final EventStage stage;
 
-    LuaStage(EventStage stage) {
+    private final LuaEvent<?> event;
+
+    LuaStage(LuaEvent<?> event, EventStage stage) {
+        this.event = event;
         this.stage = stage;
     }
 
     @LuaMethod("get_key")
     public String getKey() {
-        return IceStom.getInstance().getStageRegistry().getKey(getClass()).toString();
+        return IceStom.getInstance().getStageRegistry().getKey(stage.getClass()).toString();
     }
 
     @LuaMethod("begin")
     public LuaStageFuture begin(List<Result<EventParticipant>> results) {
-        return new LuaStageFuture(stage.begin(results));
+        return new LuaStageFuture(event, event.beginStage(stage, results));
     }
 }

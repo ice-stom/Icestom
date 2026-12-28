@@ -18,10 +18,10 @@ dependencies {
     compileOnly("net.kyori:adventure-api:4.21.0")
     implementation("net.kyori:adventure-text-serializer-gson:4.21.0")
 
-    implementation("io.github.openboatutils:Protocol:0.0.7")
+    implementation(libs.openboatutils.protocol)
 
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.17.2")
-    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.21.2")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.21.10")
+    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.21.10")
     implementation("com.fasterxml.woodstox:woodstox-core:6.5.0")
 }
 

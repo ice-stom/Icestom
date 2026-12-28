@@ -1,13 +1,12 @@
 package io.gitlab.icestom.icestom.instance;
 
+import io.github.openboatutils.protocol.CollisionMode;
 import io.github.openboatutils.protocol.channels.OBUSettingsPacket;
 import io.gitlab.icestom.icestom.config.IceStomConfig;
 import io.gitlab.icestom.icestom.entity.Boat;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.event.TrackColliderEvent;
 import io.gitlab.icestom.icestom.track.event.TrackRegionEnterEvent;
 import io.gitlab.icestom.icestom.track.event.TrackTriggerPassEvent;
-import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.Style;
@@ -25,7 +24,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
-import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writePacket;
+import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writeOBUPacket;
 
 public abstract class BoatedTrackInstance extends TrackInstance {
 
@@ -39,8 +38,8 @@ public abstract class BoatedTrackInstance extends TrackInstance {
 
     static {
         try {
-            no_collision_packet = writePacket(new OBUSettingsPacket.CollisionMode(OBUSettingsPacket.CollisionModes.NO_BOATS_AND_PLAYERS));
-            vanilla_collision_packet = writePacket(new OBUSettingsPacket.CollisionMode(OBUSettingsPacket.CollisionModes.VANILLA));
+            no_collision_packet = writeOBUPacket(new OBUSettingsPacket.CollisionMode(CollisionMode.NO_BOATS_OR_PLAYERS));
+            vanilla_collision_packet = writeOBUPacket(new OBUSettingsPacket.CollisionMode(CollisionMode.VANILLA));
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

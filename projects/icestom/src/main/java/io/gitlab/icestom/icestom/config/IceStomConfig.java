@@ -65,7 +65,19 @@ public class IceStomConfig {
 
     public static class OpenBoatUtilsConfigSection {
         public boolean block_unstable;
+        public boolean require_installed;
         public boolean interpolation_compatibility;
+        public OpenBoatUtilsVerifierConfigSection verifier;
+    }
+
+    public static class OpenBoatUtilsVerifierConfigSection {
+        public boolean enabled;
+        public boolean require_verification;
+        public boolean silent_mode;
+        public boolean stealth_mode;
+
+        public String master_key;
+        public String build_folder;
     }
 
     public static class NetworkConfigSection {
@@ -78,6 +90,12 @@ public class IceStomConfig {
         public ForwardingMode forwarding;
         public String velocity_secret;
         public List<String> bungeeguard_secrets;
+
+        public enum ForwardingMode {
+            NONE,
+            VELOCITY,
+            BUNGEE
+        }
     }
 
     public static @NotNull WebConfigSection getWebConfig() {
@@ -107,11 +125,5 @@ public class IceStomConfig {
 
     public static class EschatonConfigSection {
         public boolean enabled;
-    }
-
-    public enum ForwardingMode {
-        NONE,
-        VELOCITY,
-        BUNGEE
     }
 }

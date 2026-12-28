@@ -36,7 +36,7 @@ public class EventManager {
     private final Path folder;
     private final LuauCompiler compiler = LuauCompiler.builder().build();
 
-    private final Set<IceStomEvent<EventParticipant>> events = new HashSet<>();
+    private final Set<IceStomEvent<EventParticipant>> events = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final Path signupsFile;
     private final Map<String, Signups> signups;
@@ -75,7 +75,7 @@ public class EventManager {
 
         events.add(luaEvent);
 
-        luaEvent.futureResultsFuture.thenAccept(resultsFuture -> resultsFuture.thenRun(() -> {
+        luaEvent.futureResultsFuture.thenAccept(resultsFuture -> resultsFuture.whenComplete((_, _) -> {
             luaEvent.cleanup();
             events.remove(luaEvent);
         }));

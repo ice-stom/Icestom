@@ -50,6 +50,8 @@ import net.minestom.server.event.GlobalEventHandler;
 import net.minestom.server.event.player.*;
 import net.minestom.server.extras.lan.OpenToLAN;
 import net.minestom.server.instance.*;
+import net.minestom.server.network.packet.client.ClientPacket;
+import net.minestom.server.network.packet.client.common.ClientPluginMessagePacket;
 import net.minestom.server.network.packet.server.play.EntityStatusPacket;
 import net.minestom.server.network.packet.server.play.EntityVelocityPacket;
 import net.minestom.server.network.packet.server.play.VehicleMovePacket;
@@ -132,6 +134,7 @@ public class IceStom {
         instance = this;
 
         log.info("Hello from IceStom!");
+        if (ICESTOM_DEV_MODE) log.warn("IceStom is in development mode.");
 
         boolean _ = RECORDINGS_PATH.toFile().mkdirs();
 
@@ -217,6 +220,11 @@ public class IceStom {
 
         timeTrialManager = new TimeTrialManager();
         openBoatUtilsManager = new OpenBoatUtilsManager();
+
+        MinecraftServer.getPacketListenerManager().setConfigurationListener(ClientPluginMessagePacket.class, (packet, player) -> {
+            MinecraftServer.getGlobalEventHandler().call(new PlayerPluginMessageEvent(player, packet.channel(), packet.data()));
+        });
+
         icestomModManager = new IceStomModManager();
 
         eventManager = new EventManager(Path.of("events"));
@@ -346,11 +354,14 @@ public class IceStom {
             EventStage stage = eventManager.findParticipatingStage(player);
 
             if (stage != null) {
-                // TODO: clean this up if early exit
                 player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
                         .expireCount(1)
-                        .handler(_ -> ((IceStomPlayer) player).setInstance(stage))
+                        .handler(_ -> {
+                            player.scheduler().scheduleNextTick(() -> stage.acceptTransfer(player));
+                        })
                         .build());
+
+                event.setSpawningInstance(stage.getTransferDestination());
 
                 return;
             }
@@ -377,6 +388,11 @@ public class IceStom {
         pluginManager.startPlugins();
 
         minecraftServer.start(config.network.bind, config.network.port);
+
+        MinecraftServer.getPacketListenerManager().setConfigurationListener(ClientPacket.class, (packet, player) -> {
+            log.info("{}", packet);
+        });
+
 
         startPanel();
 

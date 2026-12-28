@@ -110,6 +110,8 @@ public class EventCommand extends Command {
                     }
 
                     event.begin(results).whenComplete((results1, throwable) -> {
+                        if (throwable instanceof IceStomEvent.EventCancelledException) return;
+
                         if (throwable != null) {
                             Throwable cause = throwable;
 
@@ -129,7 +131,7 @@ public class EventCommand extends Command {
                                     Component.translatable("command.event.run.exception")
                             );
                         }
-                    }).thenRun(event::cleanup);
+                    });
                 });
             }, fileArgument);
         }

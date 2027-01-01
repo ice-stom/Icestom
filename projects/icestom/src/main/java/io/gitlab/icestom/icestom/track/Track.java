@@ -4,9 +4,16 @@ import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.track.colliders.CrossCollider;
 import io.github.openboatutils.protocol.channels.OBUSettingsPacket;
 import io.gitlab.icestom.icestom.track.colliders.InsideCollider;
+import io.gitlab.icestom.icestom.track.converter.*;
+import io.gitlab.icestom.icestom.track.library.CompletableResource;
+import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import io.gitlab.icestom.icestom.track.library.VirtualTrackInstance;
+import io.gitlab.icestom.icestom.track.library.source.TrackSource;
+import io.gitlab.icestom.icestom.util.IntrinsicId;
+import io.gitlab.icestom.icestom.util.ResourceManager;
 import io.gitlab.icestom.stomtrack.EnvironmentFile;
 import io.gitlab.icestom.stomtrack.TrackFile;
+import io.gitlab.icestom.tracklua.LuaFileSystem;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.MinecraftServer;
@@ -22,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 public class Track {
 
@@ -41,14 +49,25 @@ public class Track {
 
     private final Map<Integer, List<CrossCollider>> checkpoint_lookup = new HashMap<>();
 
-    private final VirtualTrackInstance map;
+    private final TrackFile trackFile;
+
+    private final Supplier<ResourceManager<IntrinsicId, CompletableResource<VirtualTrackInstance>>.Ticket> mapTicketSupplier;
+    private @Nullable ResourceManager<IntrinsicId, CompletableResource<VirtualTrackInstance>>.Ticket mapTicket = null;
+
+    private final Supplier<ResourceManager<IntrinsicId, CompletableResource<Optional<LuaFileSystem>>>.Ticket> luaTicketSupplier;
+    private @Nullable ResourceManager<IntrinsicId, CompletableResource<Optional<LuaFileSystem>>>.Ticket luaTicket = null;
 
     private final int wrapIndex;
 
-    private final TrackFile source;
+    Track(
+            TrackFile trackFile,
+            Supplier<ResourceManager<IntrinsicId, CompletableResource<VirtualTrackInstance>>.Ticket> mapTicketSupplier,
+            Supplier<ResourceManager<IntrinsicId, CompletableResource<Optional<LuaFileSystem>>>.Ticket> luaTicketSupplier
+    ) {
+        this.trackFile = trackFile;
 
-    public Track(TrackFile trackFile, VirtualTrackInstance map) {
-        this.source = trackFile;
+        this.mapTicketSupplier = mapTicketSupplier;
+        this.luaTicketSupplier = luaTicketSupplier;
 
         this.id = trackFile.getId();
         this.name = trackFile.getName();
@@ -62,8 +81,6 @@ public class Track {
         this.triggers = TriggerConverter.fromTriggerDef(trackFile.getTriggers());
         this.locations = LocationConverter.fromLocationDef(trackFile.getLocations());
 
-        this.map = map;
-
         for (Map.Entry<CrossCollider, Integer> entry : checkpoints.entrySet()) {
             CrossCollider checkpoint = entry.getKey();
             int index = entry.getValue();
@@ -76,24 +93,39 @@ public class Track {
         wrapIndex = checkpoints.values().stream().max(Integer::compareTo).orElse(-1) + 1;
     }
 
+    public static CompletableResource<Track> eventually(
+            ResourceManager<TrackLibrary.LoadTarget, TrackSource.LoadContext>.Ticket ticket,
+            Supplier<ResourceManager<IntrinsicId, CompletableResource<VirtualTrackInstance>>.Ticket> mapTicketSupplier,
+            Supplier<ResourceManager<IntrinsicId, CompletableResource<Optional<LuaFileSystem>>>.Ticket> luaTicketSupplier
+    ) {
+        final TrackLibrary.LoadTarget target = ticket.id();
+
+        CompletableResource<Track> resource = new CompletableResource<>();
+
+        target.source().loadTrackFile(ticket.resource(), target.target()).thenApply(trackFile -> new Track(
+                trackFile,
+                mapTicketSupplier,
+                luaTicketSupplier
+        )).thenAccept(resource::complete);
+
+        return resource;
+    }
+
     public int getHighestCheckpoint() {
         return wrapIndex;
     }
 
     public int wrapCheckpointIndex(int checkpoint) {
-        if (!looped) return checkpoint % (wrapIndex + 1);
-
         return checkpoint % wrapIndex;
     }
 
     public boolean isLastCheckpoint(int checkpoint) {
-        if (!looped) return checkpoint == (wrapIndex - 1);
-
-        return checkpoint % wrapIndex == 0;
+        int idx = wrapCheckpointIndex(looped ? checkpoint : checkpoint + 1);
+        return idx == 0;
     }
 
     public TrackFile getSource() {
-        return source;
+        return trackFile;
     }
 
     public @Subst(IceStom.NAMESPACE) @NonNull String getId() { return id; }
@@ -126,7 +158,21 @@ public class Track {
 
     public Map<String, Pos> getLocations() { return locations; }
 
-    public VirtualTrackInstance getMap() { return map; }
+    public CompletableFuture<VirtualTrackInstance> getMap() {
+        if (mapTicket == null) {
+            mapTicket = mapTicketSupplier.get();
+        }
+
+        return mapTicket.resource();
+    }
+
+    public CompletableFuture<Optional<LuaFileSystem>> getLuaFileSystem() {
+        if (luaTicket == null) {
+            luaTicket = luaTicketSupplier.get();
+        }
+
+        return luaTicket.resource();
+    }
 
     public static RegistryKey<DimensionType> getDimensionKey(EnvironmentFile environmentFile) {
 
@@ -164,7 +210,7 @@ public class Track {
             return MinecraftServer.getDimensionTypeRegistry()
                     .register(key, builder.build());
         } catch (UnsupportedOperationException e) {
-            log.warn("Couldn't find a suitable dimension type candidate for environment. (maybe preload failed?)");
+            log.warn("Couldn't find a suitable dimension type candidate for target. (maybe preload failed?)");
             return DimensionType.OVERWORLD;
         }
     }

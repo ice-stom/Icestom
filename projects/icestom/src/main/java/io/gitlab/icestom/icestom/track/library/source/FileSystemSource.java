@@ -1,13 +1,12 @@
 package io.gitlab.icestom.icestom.track.library.source;
 
 import io.gitlab.icestom.icestom.track.Track;
-import io.gitlab.icestom.icestom.track.TrackLoad;
 import io.gitlab.icestom.icestom.track.library.VirtualTrackInstance;
 import io.gitlab.icestom.stomtrack.EnvironmentFile;
 import io.gitlab.icestom.stomtrack.TrackFile;
 import io.gitlab.icestom.stomtrack.TrackLoader;
+import io.gitlab.icestom.tracklua.LuaFileSystem;
 import net.hollowcube.polar.PolarDataConverter;
-import net.hollowcube.polar.PolarLoadHandle;
 import net.hollowcube.polar.PolarLoader;
 import net.hollowcube.polar.PolarWorldAccess;
 import net.kyori.adventure.nbt.BinaryTag;
@@ -17,34 +16,41 @@ import net.minestom.server.instance.Chunk;
 import net.minestom.server.network.NetworkBuffer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.*;
 import java.net.URI;
 import java.nio.channels.Channels;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import java.util.zip.ZipInputStream;
 
 public class FileSystemSource extends TrackSource {
 
-    private static final Logger log = LoggerFactory.getLogger(FileSystemSource.class);
+    private static final String TRACK_SUFFIX = ".track.xml";
+    private static final String ENVIRONMENT_SUFFIX = ".environment.xml";
+    private static final String POLAR_SUFFIX = ".polar";
+    private static final String LUA_PREFIX = "lua/";
+
+    private static final ExecutorService WORLD_EXECUTOR = Executors.newCachedThreadPool(daemonFactory("track-world-loader"));
+
+    private static final ExecutorService IO_EXECUTOR = Executors.newCachedThreadPool(daemonFactory("track-io"));
+
+    private record TrackTarget(String environment, Path file) {}
+
     private final Path folder;
 
-    private final Map<String, Path> sourceFiles = new LinkedHashMap<>();
+    private final Map<String, Path> environmentFiles = new LinkedHashMap<>();
+    private final Map<String, TrackTarget> targets = new LinkedHashMap<>();
 
     public FileSystemSource(URI uri) {
         super(uri);
 
-        if (uri.getAuthority().isEmpty()) {
+        String authority = uri.getAuthority();
+        if (authority == null || authority.isEmpty()) {
             folder = Path.of(uri);
         } else {
             if (uri.getPath().charAt(0) != '/') throw new RuntimeException("Bad filesystem path.");
@@ -53,264 +59,504 @@ public class FileSystemSource extends TrackSource {
         }
 
         if (!folder.toFile().exists()) {
-            boolean _ = folder.toFile().mkdirs();
+            folder.toFile().mkdirs();
         }
     }
 
+    private static ThreadFactory daemonFactory(String name) {
+        AtomicInteger n = new AtomicInteger();
+        return r -> {
+            Thread t = new Thread(r, name + "-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        };
+    }
+
     @Override
-    public List<String> preloadTracks() {
+    public Map<String, List<String>> indexTracks() {
         File dir = folder.toFile();
         File[] files = dir.listFiles((file, s) -> s.endsWith(".stomtrack"));
 
         if (files == null) throw new IllegalStateException("Could not list files in " + dir.getAbsolutePath());
+        Arrays.sort(files);
+
+        environmentFiles.clear();
+        targets.clear();
+        Map<String, List<String>> index = new LinkedHashMap<>();
+
         for (File file : files) {
-            try (ZipInputStream zis = new ZipInputStream(new FileInputStream(file))) {
-                ZipEntry entry;
+            try (ZipFile zip = new ZipFile(file)) {
+                @Nullable String environmentName = null;
+                @Nullable ZipEntry environmentEntry = null;
+                List<String> trackIds = new ArrayList<>();
 
-                while ((entry = zis.getNextEntry()) != null) {
-                    if (!entry.isDirectory()) {
-                        String name = entry.getName();
-                        if (name.endsWith(".track.xml")) {
-                            String track_id = name.substring(0, name.length() - ".track.xml".length());
-                            sourceFiles.put(track_id, file.toPath());
-                        }
-
-                        if (name.endsWith(".environment.xml")) {
-                            byte[] bytes = zis.readAllBytes();
-
-                            EnvironmentFile environmentFile = TrackLoader.loadEnvironmentFile(new ByteArrayInputStream(bytes));
-
-                            Track.getDimensionKey(environmentFile);
-                        }
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (entry.isDirectory() || name.indexOf('/') != -1) {
+                        continue;
                     }
 
-                    zis.closeEntry();
+                    if (name.endsWith(TRACK_SUFFIX)) {
+                        String id = name.substring(0, name.length() - TRACK_SUFFIX.length());
+                        trackIds.add(id);
+                    } else if (name.endsWith(ENVIRONMENT_SUFFIX)) {
+                        environmentEntry = entry;
+                    } else if (name.endsWith(POLAR_SUFFIX)) {
+                        environmentName = name.substring(0, name.length() - POLAR_SUFFIX.length());
+                    }
+                }
+
+                if (environmentName == null || environmentEntry == null || trackIds.isEmpty()) {
+                    continue;
+                }
+
+                if (environmentFiles.containsKey(environmentName)) {
+                    continue;
+                }
+
+                try (InputStream in = zip.getInputStream(environmentEntry)) {
+                    EnvironmentFile environmentFile = TrackLoader.loadEnvironmentFile(in);
+                    Track.getDimensionKey(environmentFile);
+                }
+
+                environmentFiles.put(environmentName, file.toPath());
+                index.put(environmentName, List.copyOf(trackIds));
+
+                for (String id : trackIds) {
+                    targets.put(id, new TrackTarget(environmentName, file.toPath()));
                 }
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                throw new RuntimeException("Failed to index " + file, e);
             }
         }
 
-        return List.copyOf(sourceFiles.keySet());
+        return index;
     }
 
     @Override
-    public @NotNull CompletableFuture<TrackLoad> loadTrack(String track_id) {
-
-        Path file = sourceFiles.get(track_id);
-
-        if (file == null) {
-            log.warn("Failed to fetch unindexed track {}.", track_id);
-            return CompletableFuture.failedFuture(new RuntimeException("Failed to fetch unindexed track"));
+    public LoadContext beginLoad(String target) {
+        TrackTarget location = targets.get(target);
+        if (location == null) {
+            throw new IllegalArgumentException("Unindexed target: " + target);
         }
+        final String environment = location.environment();
+        final Path file = location.file();
 
-        return CompletableFuture.supplyAsync(() -> {
-            EnvironmentFile environmentFile = null;
-            List<TrackFile> trackFiles = new ArrayList<>();
+        @Nullable ZipFile zip = null;
+        try {
+            zip = new ZipFile(file.toFile());
 
-            String env_name = null;
+            @Nullable String environmentEntry = null;
+            @Nullable String polarEntry = null;
+            List<String> trackEntries = new ArrayList<>();
+            List<String> luaEntries = new ArrayList<>();
 
-            ZipFile zipFile = null;
-            boolean handedOff = false;
-            try {
-                zipFile = new ZipFile(file.toFile());
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (entry.isDirectory()) continue;
 
-                Enumeration<? extends ZipEntry> entries = zipFile.entries();
-
-                String polar_entry = null;
-
-                while (entries.hasMoreElements()) {
-                    ZipEntry entry = entries.nextElement();
-
-                    if (entry.getName().endsWith(".environment.xml")) {
-                        environmentFile = TrackLoader.loadEnvironmentFile(zipFile.getInputStream(entry));
-                    } else if (entry.getName().endsWith(".track.xml")) {
-                        trackFiles.add(TrackLoader.loadTrack(zipFile.getInputStream(entry)));
-                    } else if (entry.getName().endsWith(".polar")) {
-                        polar_entry = entry.getName();
-                        env_name = polar_entry.substring(0, polar_entry.length() - ".polar".length());
-                    }
-                }
-
-                if (trackFiles.isEmpty()) {
-                    throw new RuntimeException("Track file has no tracks!");
-                }
-
-                if (environmentFile == null) {
-                    throw new RuntimeException("Track file has no environment data!");
-                }
-
-                if (env_name == null) {
-                    throw new RuntimeException("Track file has no world!");
-                }
-
-                VirtualTrackInstance map = new VirtualTrackInstance(env_name, environmentFile);
-
-                Track source = null;
-
-                for (TrackFile trackFile : trackFiles) {
-                    Track track = new Track(
-                            trackFile,
-                            map
-                    );
-
-                    if (trackFile.getId().equals(track_id)) {
-                        source = track;
-                    }
-                }
-
-                if (source == null) {
-                    log.error("Failed to locate {} in {}", track_id, file);
-                    throw new RuntimeException("Failed to locate track in file.");
-                }
-
-                ZipEntry zipEntry = zipFile.getEntry(polar_entry);
-
-                TrackLoad trackLoad = new PolarTrackLoad(
-                        map,
-                        source,
-                        zipFile.getInputStream(zipEntry),
-                        zipEntry.getSize()
-                );
-
-                final ZipFile finalZipFile = zipFile;
-                trackLoad.fullyLoaded().whenComplete((ignored, err) -> closeQuietly(finalZipFile));
-                handedOff = true;
-
-                return trackLoad;
-            } catch (IOException e) {
-                log.error("Failed to load stomtrack from file", e);
-                throw new RuntimeException("Failed to load stomtrack from file");
-            } finally {
-                if (zipFile != null && !handedOff) {
-                    closeQuietly(zipFile);
+                if (name.startsWith(LUA_PREFIX)) {
+                    luaEntries.add(name);
+                } else if (name.indexOf('/') == -1) {
+                    if (name.endsWith(ENVIRONMENT_SUFFIX)) environmentEntry = name;
+                    else if (name.endsWith(TRACK_SUFFIX)) trackEntries.add(name);
+                    else if (name.endsWith(POLAR_SUFFIX)) polarEntry = name;
                 }
             }
-        });
+
+            if (!trackEntries.contains(target + TRACK_SUFFIX)) {
+                throw new RuntimeException("Track file has no track '" + target + "', has " + trackEntries);
+            }
+            if (environmentEntry == null) throw new RuntimeException("Track file has no environment data!");
+            if (polarEntry == null) throw new RuntimeException("Track file has no world!");
+
+            FileLoadContext context = new FileLoadContext(
+                    environment, target, zip, environmentEntry, polarEntry, trackEntries, luaEntries);
+            zip = null;
+            return context;
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to open stomtrack file", e);
+        } finally {
+            if (zip != null) {
+                closeQuietly(zip);
+            }
+        }
+    }
+
+    @Override
+    public @NotNull CompletableFuture<EnvironmentFile> loadEnvironment(LoadContext load) {
+        return context(load).environment();
+    }
+
+    @Override
+    public @NotNull CompletableFuture<TrackFile> loadTrackFile(LoadContext load, String target) {
+        FileLoadContext context = context(load);
+
+        if (!context.target.equals(target)) {
+            throw new IllegalArgumentException("Context is for target '" + context.target + "' but track '" + target + "' was requested");
+        }
+
+        final String entryName = target + TRACK_SUFFIX;
+
+        return CompletableFuture.supplyAsync(() -> {
+            List<String> entries = context.trackEntries();
+            if (!entries.contains(entryName)) {
+                throw new IllegalArgumentException("Environment " + context.environment + " has no track '" + target + "', available: " + entries);
+            }
+
+            try {
+                return context.read(entryName, TrackLoader::loadTrack);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, IO_EXECUTOR);
+    }
+
+    @Override
+    public @NotNull CompletableFuture<Optional<LuaFileSystem>> loadLua(LoadContext load) {
+        FileLoadContext context = context(load);
+
+        return CompletableFuture.supplyAsync(() -> {
+            @Nullable LuaFileSystem luaFileSystem = null;
+            try {
+                for (String name : context.luaEntries()) {
+                    if (luaFileSystem == null) luaFileSystem = new LuaFileSystem();
+
+                    String luaPath = "/" + name.substring(LUA_PREFIX.length());
+                    LuaFileSystem target = luaFileSystem;
+                    context.read(name, in -> {
+                        target.addFile(luaPath, in);
+                        return null;
+                    });
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return Optional.ofNullable(luaFileSystem);
+        }, IO_EXECUTOR);
+    }
+
+    @Override
+    public @NotNull WorldLoad loadMap(LoadContext load, VirtualTrackInstance instance) {
+        return context(load).world(instance);
+    }
+
+    private static FileLoadContext context(LoadContext load) {
+        if (load instanceof FileLoadContext context) return context;
+        throw new IllegalArgumentException("LoadContext was not created by a FileSystemSource: " + load);
     }
 
     private static void closeQuietly(Closeable closeable) {
         try {
             closeable.close();
-        } catch (IOException e) {
-            log.error("Failed to cleanup {}", closeable, e);
+        } catch (IOException ignored) {
         }
     }
 
-    public static class PolarTrackLoad implements TrackLoad {
+    private static Throwable unwrap(Throwable t) {
+        return t instanceof CompletionException && t.getCause() != null ? t.getCause() : t;
+    }
 
-        private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+    @FunctionalInterface
+    private interface IOFunction<T, R> {
+        R apply(T value) throws IOException;
+    }
 
-        private final InputStream inputStream;
-        private final long bytes;
+    private record OpenedEntry(InputStream stream, long size) {}
 
-        private final VirtualTrackInstance instanceContainer;
+    private static final class FileLoadContext implements LoadContext {
 
-        private final Track meta;
+        private final String environment;
+        private final String target;
+        private final Object lock = new Object();
 
-        private final CompletableFuture<Void> fullyLoaded = new CompletableFuture<>();
+        private @Nullable ZipFile zip;
+        private @Nullable String environmentEntry;
+        private @Nullable String polarEntry;
+        private List<String> trackEntries;
+        private List<String> luaEntries;
+
+        private @Nullable CompletableFuture<EnvironmentFile> environmentFuture;
+        private @Nullable PolarWorldLoad worldLoad;
+        private boolean freed;
+
+        FileLoadContext(String environment, String target, ZipFile zip, String environmentEntry,
+                        String polarEntry, List<String> trackEntries, List<String> luaEntries) {
+            this.environment = environment;
+            this.target = target;
+            this.zip = zip;
+            this.environmentEntry = environmentEntry;
+            this.polarEntry = polarEntry;
+            this.trackEntries = List.copyOf(trackEntries);
+            this.luaEntries = List.copyOf(luaEntries);
+        }
+
+        List<String> trackEntries() {
+            synchronized (lock) {
+                requireOpen();
+                return trackEntries;
+            }
+        }
+
+        List<String> luaEntries() {
+            synchronized (lock) {
+                requireOpen();
+                return luaEntries;
+            }
+        }
+
+        CompletableFuture<EnvironmentFile> environment() {
+            synchronized (lock) {
+                requireOpen();
+                CompletableFuture<EnvironmentFile> future = environmentFuture;
+                if (future == null) {
+                    final String entry = live(environmentEntry);
+                    future = CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return read(entry, TrackLoader::loadEnvironmentFile);
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    }, IO_EXECUTOR);
+                    environmentFuture = future;
+                }
+                return future;
+            }
+        }
+
+        PolarWorldLoad world(VirtualTrackInstance instance) {
+            synchronized (lock) {
+                requireOpen();
+                if (worldLoad != null) {
+                    throw new IllegalStateException("World is already loading for target " + target);
+                }
+                PolarWorldLoad load = new PolarWorldLoad(this, instance);
+                worldLoad = load;
+                return load;
+            }
+        }
+
+        <T> T read(String entryName, IOFunction<InputStream, T> reader) throws IOException {
+            synchronized (lock) {
+                ZipFile zipFile = live(zip);
+                ZipEntry entry = zipFile.getEntry(entryName);
+                if (entry == null) {
+                    throw new FileNotFoundException(entryName);
+                }
+                try (InputStream in = zipFile.getInputStream(entry)) {
+                    return reader.apply(in);
+                }
+            }
+        }
+
+        OpenedEntry openPolar() throws IOException {
+            synchronized (lock) {
+                ZipFile zipFile = live(zip);
+                String name = live(polarEntry);
+                ZipEntry entry = zipFile.getEntry(name);
+                if (entry == null) {
+                    throw new FileNotFoundException(name);
+                }
+                return new OpenedEntry(zipFile.getInputStream(entry), entry.getSize());
+            }
+        }
+
+        private void requireOpen() {
+            if (freed) {
+                throw new IllegalStateException("LoadContext has been freed");
+            }
+        }
+
+        private <T> T live(@Nullable T value) {
+            requireOpen();
+            if (value == null) throw new IllegalStateException("LoadContext has been freed");
+            return value;
+        }
+
+        @Override
+        public void free() {
+            final @Nullable PolarWorldLoad world;
+            final @Nullable ZipFile zipFile;
+            final @Nullable CompletableFuture<EnvironmentFile> envFuture;
+
+            synchronized (lock) {
+                if (freed) {
+                    return;
+                }
+                freed = true;
+
+                world = worldLoad;
+                zipFile = zip;
+                envFuture = environmentFuture;
+
+                zip = null;
+                environmentEntry = null;
+                polarEntry = null;
+                trackEntries = List.of();
+                luaEntries = List.of();
+                environmentFuture = null;
+                worldLoad = null;
+            }
+
+            if (world != null) world.cancel();
+            if (envFuture != null && !envFuture.isDone()) {
+                envFuture.cancel(true);
+            }
+            if (zipFile != null) closeQuietly(zipFile);
+        }
+    }
+
+    public static final class PolarWorldLoad implements WorldLoad {
+
+        private final CompletableFuture<Void> all = new CompletableFuture<>();
 
         private final Object lock = new Object();
         private boolean cancelled;
-        private @Nullable PolarLoadHandle handle;
+        private @Nullable CompletableFuture<Void> handle;
+        private @Nullable FileLoadContext context;
+        private @Nullable VirtualTrackInstance instance;
 
-        public PolarTrackLoad(VirtualTrackInstance map, Track track, InputStream inputStream, long bytes) {
-            instanceContainer = map;
+        private volatile @Nullable Throwable callbackFailure;
 
-            meta = track;
+        PolarWorldLoad(FileLoadContext context, VirtualTrackInstance instance) {
+            this.context = context;
+            this.instance = instance;
 
-            this.inputStream = inputStream;
-            this.bytes = bytes;
+            WORLD_EXECUTOR.execute(this::load);
         }
 
-        public void promote() {
-            executor.execute(this::load);
+        private void finish(@Nullable Throwable t) {
+            Throwable failure = t == null ? null : unwrap(t);
+            if (failure == null) {
+                all.complete(null);
+            } else if (failure instanceof CancellationException) {
+                all.cancel(false);
+            } else {
+                all.completeExceptionally(failure);
+            }
+        }
+
+        private void cancelHandle() {
+            final @Nullable CompletableFuture<Void> h;
+            synchronized (lock) {
+                h = handle;
+            }
+            if (h != null) {
+                h.cancel(true);
+            }
         }
 
         @SuppressWarnings("UnstableApiUsage")
         private void load() {
-            Throwable failure = null;
-            try (var channel = Channels.newChannel(inputStream)) {
-                final PolarLoadHandle started;
+            @Nullable InputStream stream = null;
+            @Nullable ReadableByteChannel channel = null;
+            try {
+                final OpenedEntry opened;
+                final VirtualTrackInstance map;
+
+                final FileLoadContext ctx;
+                final VirtualTrackInstance inst;
                 synchronized (lock) {
-                    if (cancelled) return;
+                    ctx = context;
+                    inst = instance;
+                    if (cancelled || ctx == null || inst == null) {
+                        all.cancel(false);
+                        return;
+                    }
+                }
+                map = inst;
 
-                    started = PolarLoader.streamLoadCancellable(
-                            instanceContainer,
-                            channel,
-                            bytes,
-                            PolarDataConverter.NOOP,
-                            new PolarWorldAccess() {
-                                boolean hasEntityData = true;
+                opened = ctx.openPolar();
 
-                                @Override
-                                public void loadChunkData(@NotNull Chunk chunk, @Nullable NetworkBuffer userData) {
-                                    if (!hasEntityData) return;
-                                    if (userData == null) return;
+                stream = opened.stream();
+                channel = Channels.newChannel(stream);
+                final Closeable toClose = channel;
 
-                                    try {
-                                        CompoundBinaryTag root = userData.read(NetworkBuffer.NBT_COMPOUND);
-                                        ListBinaryTag list = root.getList("entities");
-
-                                        for (BinaryTag binaryTag : list) {
-                                            instanceContainer.addDisplayEntity((CompoundBinaryTag) binaryTag);
-                                        }
-                                    } catch (IndexOutOfBoundsException e) {
-                                        hasEntityData = false;
-                                    }
-                                }
-                            },
-                            true
-                    );
-                    handle = started;
+                synchronized (lock) {
+                    if (cancelled) {
+                        closeQuietly(toClose);
+                        all.cancel(false);
+                        return;
+                    }
                 }
 
-                started.future().join();
-            } catch (Throwable t) {
-                failure = t instanceof CompletionException && t.getCause() != null ? t.getCause() : t;
-            }
+                // streamLoad is deliberately NOT called while holding lock because i don't trust it
+                final CompletableFuture<Void> started = PolarLoader.streamLoad(
+                        map, channel, opened.size(), PolarDataConverter.NOOP,
+                        new PolarWorldAccess() {
+                            boolean hasEntityData = true;
 
-            if (failure == null) fullyLoaded.complete(null);
-            else if (failure instanceof CancellationException) fullyLoaded.cancel(false);
-            else fullyLoaded.completeExceptionally(failure);
+                            @Override
+                            public void loadChunkData(@NotNull Chunk chunk, @Nullable NetworkBuffer userData) {
+                                if (!hasEntityData || userData == null) return;
+                                try {
+                                    CompoundBinaryTag root = userData.read(NetworkBuffer.NBT_COMPOUND);
+                                    ListBinaryTag list = root.getList("entities");
+                                    for (BinaryTag entity : list) {
+                                        map.addDisplayEntity((CompoundBinaryTag) entity);
+                                    }
+                                } catch (IndexOutOfBoundsException e) {
+                                    hasEntityData = false;
+                                } catch (Throwable t) {
+                                    callbackFailure = t;
+                                    finish(t);
+                                    cancelHandle();
+                                }
+                            }
+                        },
+                        true
+                );
+
+                final boolean cancelNow;
+                synchronized (lock) {
+                    handle = started;
+                    cancelNow = cancelled || callbackFailure != null;
+                }
+                if (cancelNow) {
+                    started.cancel(true);
+                }
+
+                started.whenComplete((v, t) -> {
+                    closeQuietly(toClose);
+                    finish(t);
+                });
+            } catch (Throwable t) {
+                if (channel != null) closeQuietly(channel);
+                else if (stream != null) closeQuietly(stream);
+                finish(t);
+            }
         }
 
-        @Override
         public void cancel() {
-            final PolarLoadHandle running;
+            final @Nullable CompletableFuture<Void> running;
             synchronized (lock) {
-                if (cancelled) return;
+                if (cancelled) {
+                    return;
+                }
                 cancelled = true;
                 running = handle;
+                handle = null;
+                context = null;
+                instance = null;
             }
 
-            if (running != null) {
-                running.cancel();
-            } else {
-                try {
-                    fullyLoaded.cancel(true);
-                } catch (CancellationException _) {}
-            }
+            if (running != null) running.cancel(true);
+            all.cancel(true);
         }
 
         @Override
-        public VirtualTrackInstance map() {
-            return instanceContainer;
+        public CompletableFuture<Void> spawn() {
+            // TODO: stream loader isn't smart enough yet
+            return all;
         }
 
         @Override
-        public CompletableFuture<Track> metadataLoaded() {
-            return CompletableFuture.completedFuture(meta);
-        }
-
-        @Override
-        public @Nullable CompletableFuture<Void> spawnLoaded() {
-            return fullyLoaded;
-        }
-
-        @Override
-        public @Nullable CompletableFuture<Void> fullyLoaded() {
-            return fullyLoaded;
+        public CompletableFuture<Void> all() {
+            return all;
         }
     }
 }

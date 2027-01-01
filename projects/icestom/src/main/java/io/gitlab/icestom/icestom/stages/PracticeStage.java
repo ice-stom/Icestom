@@ -1,33 +1,30 @@
 package io.gitlab.icestom.icestom.stages;
 
-import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.event.*;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
-import io.gitlab.icestom.icestom.event.event.Result;
-import io.gitlab.icestom.icestom.event.lua.ParticipantStore;
-import io.gitlab.icestom.icestom.event.stage.EventStage;
+import io.gitlab.icestom.icestom.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.ActiveWorkSet;
 import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
+import io.gitlab.icestom.icestom.event.state.Stateful;
 import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.TrackEventStage;
-import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-public class PracticeStage extends TimeTrialingInstance implements TrackEventStage, Stateful<PracticeStage.PracticeState>, ParticipantStoreHolder, LateJoinable {
+public class PracticeStage extends TimeTrialingInstance implements TrackEventStage, Stateful<PracticeStage.PracticeState>, WorkSetHolder, Quittable {
 
-    private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
+    private final CompletableFuture<WorkSet> future = new CompletableFuture<>();
     private final String stageName;
 
-    private final ParticipantStore participantStore = new ParticipantStore();
+    private final ActiveWorkSet activeWorkSet = new ActiveWorkSet();
 
     private PracticeState state = PracticeState.PRACTICE;
 
-    public PracticeStage(String stageName, TrackLibrary.Ticket ticket, Track track) {
-        super(ticket, track);
+    public PracticeStage(String stageName, LoadedTrackBundle loadedTrackBundle) {
+        super(loadedTrackBundle);
         this.stageName = stageName;
     }
 
@@ -41,20 +38,14 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
         }
 
 
-        return TrackEventStage.withTrackTicket(track_id, (ticket, track) -> new PracticeStage(name, ticket, track));
+        return TrackEventStage.withTrackTicket(track_id, bundle -> new PracticeStage(name, bundle));
     }
 
     private void endPractice() {
         if (state != PracticeState.PRACTICE) return;
         state = PracticeState.END;
 
-        List<Result<EventParticipant>> results = new ArrayList<>();
-
-        for (EventParticipant participant : participantStore.getParticipants()) {
-            results.add(new Result<>(participant));
-        }
-
-        future.complete(results);
+        future.complete(new WorkSet(activeWorkSet));
     }
 
     @Override
@@ -63,17 +54,15 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
     }
 
     @Override
-    public CompletableFuture<List<Result<EventParticipant>>> begin(List<Result<EventParticipant>> results) {
+    public CompletableFuture<WorkSet> begin(WorkSet workSet) {
         MinecraftServer.getInstanceManager()
                 .registerSharedInstance(this);
 
         initialize();
 
-        for (Result<EventParticipant> result : results) {
-            participantStore.addParticipant(result.getParticipant());
-        }
+        activeWorkSet.addFrom(workSet);
 
-        teleportAllParticipants(results);
+        teleportParticipants(activeWorkSet);
 
         return future;
     }
@@ -92,26 +81,36 @@ public class PracticeStage extends TimeTrialingInstance implements TrackEventSta
     }
 
     @Override
-    public List<StateChange<PracticeState>> getStageChanges() {
+    public PracticeState getEndState() {
+        return PracticeState.END;
+    }
+
+    @Override
+    public List<Transition<PracticeState>> getTransitions() {
         return List.of(
-                new StateChange<>("EndPractice", PracticeState.PRACTICE, PracticeState.END, this::endPractice)
+                new Transition<>("EndPractice", PracticeState.PRACTICE, PracticeState.END, this::endPractice, null)
         );
     }
 
     @Override
-    public ParticipantStore getParticipants() {
-        return participantStore;
+    public ActiveWorkSet getWorkSet() {
+        return activeWorkSet;
     }
 
     @Override
-    public void joinLate(EventParticipant participant) {
-        participantStore.addParticipant(participant);
+    public boolean quit(Player player) {
+        EventParticipant participant = activeWorkSet.getParticipantFromActivePlayer(player);
 
-        for (UUID uuid : participant.getPlayers()) {
-            Player player = MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(uuid);
+        if (participant == null) return false;
 
-            consume(player);
-        }
+        activeWorkSet.removeParticipant(participant);
+
+        return true;
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        return this;
     }
 
     public enum PracticeState {

@@ -65,11 +65,11 @@ public class PanelServer {
         this.config = config;
         this.sessions = new PanelSessions(Duration.ofMinutes(Math.max(1, config.session_minutes)));
 
-        String devRootSetting = config.dev_root == null ? "" : config.dev_root.trim();
-        this.devRoot = devRootSetting.isEmpty() ? null : Path.of(devRootSetting);
+        String devRootSetting = System.getProperty("icestom.dev.panel_root");
+        this.devRoot = devRootSetting == null ? null : Path.of(devRootSetting);
 
         if (devRoot != null && !Files.isDirectory(devRoot)) {
-            log.warn("web.dev_root '{}' isn't a directory, falling back to the bundled panel", devRoot);
+            log.warn("-Dicestom.dev.panel_root '{}' isn't a directory, falling back to the bundled panel", devRoot);
         }
 
         this.httpExecutor = Executors.newCachedThreadPool(named("panel-http"));

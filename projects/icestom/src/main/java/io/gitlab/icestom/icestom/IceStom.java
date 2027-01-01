@@ -3,23 +3,27 @@ package io.gitlab.icestom.icestom;
 import io.gitlab.icestom.icestom.command.*;
 import io.gitlab.icestom.icestom.config.IceStomConfig;
 import io.gitlab.icestom.icestom.console.Console;
+import io.gitlab.icestom.icestom.database.PreferenceDatabase;
 import io.gitlab.icestom.icestom.database.TimetrialDatabase;
 import io.gitlab.icestom.icestom.database.preference.PreferenceRegistry;
 import io.gitlab.icestom.icestom.database.sqlite.SQLiteTimetrialDatabase;
 import io.gitlab.icestom.icestom.debug.PerfHud;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
-import io.gitlab.icestom.icestom.event.event.EventManager;
+import io.gitlab.icestom.icestom.event.EventManager;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.event.stage.StageOption;
 import io.gitlab.icestom.icestom.event.stage.StageRegistry;
 import io.gitlab.icestom.icestom.event.stage.StageSchema;
-import io.gitlab.icestom.icestom.instance.PlayerHolder;
+import io.gitlab.icestom.icestom.instance.Transferable;
 import io.gitlab.icestom.icestom.instance.DefaultSpawnInstance;
 import io.gitlab.icestom.icestom.instance.SpawnInstance;
 import io.gitlab.icestom.icestom.intergrations.IceStomModManager;
 import io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager;
+import io.gitlab.icestom.icestom.permission.PermissionHandler;
+import io.gitlab.icestom.icestom.permission.TriState;
 import io.gitlab.icestom.icestom.plugins.PluginManager;
+import io.gitlab.icestom.icestom.stages.qualifying.QualifyingStage;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
 import io.gitlab.icestom.icestom.stages.PodiumStage;
 import io.gitlab.icestom.icestom.stages.PracticeStage;
@@ -32,6 +36,7 @@ import io.gitlab.icestom.icestom.ui.interfaces.VanillaInterface;
 import io.gitlab.icestom.icestom.ui.translation.TranslationManager;
 import io.gitlab.icestom.icestom.web.PanelServer;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
 import net.minestom.server.Auth;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.CommandManager;
@@ -43,7 +48,10 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventListener;
 import net.minestom.server.event.GlobalEventHandler;
 import net.minestom.server.event.player.*;
+import net.minestom.server.extras.lan.OpenToLAN;
 import net.minestom.server.instance.*;
+import net.minestom.server.network.packet.client.ClientPacket;
+import net.minestom.server.network.packet.client.common.ClientPluginMessagePacket;
 import net.minestom.server.network.packet.server.play.EntityStatusPacket;
 import net.minestom.server.network.packet.server.play.EntityVelocityPacket;
 import net.minestom.server.network.packet.server.play.VehicleMovePacket;
@@ -55,7 +63,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -65,6 +72,8 @@ public class IceStom {
 
     public static final String NAMESPACE = "icestom";
     public static final String VERSION;
+
+    public static final boolean ICESTOM_DEV_MODE = Boolean.parseBoolean(System.getProperty("icestom.dev"));
 
     private static final Logger log = LoggerFactory.getLogger(IceStom.class);
 
@@ -91,13 +100,12 @@ public class IceStom {
     private Supplier<SpawnInstance> spawnProvider = DefaultSpawnInstance::new;
 
     private Function<Key, Boat> boatProvider = Boat::new;
-    private BiPredicate<UUID, String> permissionHandler = (uuid, string) -> false;
+    private PermissionHandler permissionProvider = (uuid, string) -> TriState.UNSET;
 
     private final TimetrialDatabase timetrialDatabase;
+    private final PreferenceDatabase preferenceDatabase;
 
     private final PerfHud perfHud = new PerfHud();
-
-//    private final SparkMinestom spark;
 
     private PanelServer panelServer;
 
@@ -126,6 +134,7 @@ public class IceStom {
         instance = this;
 
         log.info("Hello from IceStom!");
+        if (ICESTOM_DEV_MODE) log.warn("IceStom is in development mode.");
 
         boolean _ = RECORDINGS_PATH.toFile().mkdirs();
 
@@ -142,11 +151,6 @@ public class IceStom {
         };
 
         minecraftServer = MinecraftServer.init(auth);
-
-//        spark = SparkMinestom.builder(Path.of("spark"))
-//                .commands(true)
-//                .permissionHandler((_, _) -> true)
-//                .enable();
 
         MinecraftServer.setCompressionThreshold(config.minestom.compression_threshold);
         MinecraftServer.setBrandName(String.format("IceStom (%s)", MinecraftServer.getBrandName()));
@@ -171,7 +175,23 @@ public class IceStom {
                         "A gridded race. You start the countdown and wave the chequered flag.",
                         StageOption.track("track", "Track", "Which track to race on"),
                         StageOption.number("laps", "Laps", "How many laps to complete", 3, 1d, null),
-                        StageOption.number("pits", "Pit stops", "How many pit stops are required", 0, 0d, null)
+                        StageOption.number("pits", "Pit stops", "How many pit stops are required", 0, 0d, null),
+                        StageOption.bool("collisions", "Collisions", "Whether players collide with each other (needs OpenBoatUtils)", true),
+                        StageOption.bool("allow_exclusive", "Allow Exclusive", "Allow this track to request its own world data (required for tracks that mutate the world)", false),
+                        StageOption.number("ghosting_delta", "Ghosting delta", "Seconds a driver has to be behind before the drivers ahead stop seeing them. 0 is disabled.", 0, 0d, null)
+                ));
+        stageRegistry.register(Key.key(NAMESPACE, "qualifying"), QualifyingStage.class, QualifyingStage::create,
+                StageSchema.of(
+                        "Qualifying",
+                        "Timed laps ranked by lap time. You start the session; it ends on time or once everyone has set their laps.",
+                        StageOption.track("track", "Track", "Which track to qualify on"),
+                        StageOption.number("duration", "Duration", "Session length in minutes, 0 for no time limit", 10, 0d, null),
+                        StageOption.number("laps", "Laps", "Laps each player can set, 0 for no lap limit", 0, 0d, null),
+                        StageOption.choice("ranking", "Ranking", "How a lap time is picked from a player's laps", "fastest",
+                                "fastest", "nth_fastest", "consecutive", "best_laps"),
+                        StageOption.number("ranking_laps", "Ranking laps", "Which fastest lap (nth_fastest), or how many laps (consecutive, best_laps)", 1, 1d, null),
+                        StageOption.choice("reset", "Reset", "When a player returns to the start", "on_request",
+                                "after_lap", "on_request", "never")
                 ));
         stageRegistry.register(Key.key(NAMESPACE, "podium"), PodiumStage.class, PodiumStage::create,
                 StageSchema.of(
@@ -182,11 +202,16 @@ public class IceStom {
 
         timeTrialManager = new TimeTrialManager();
         openBoatUtilsManager = new OpenBoatUtilsManager();
+
+        MinecraftServer.getPacketListenerManager().setConfigurationListener(ClientPluginMessagePacket.class, (packet, player) -> {
+            MinecraftServer.getGlobalEventHandler().call(new PlayerPluginMessageEvent(player, packet.channel(), packet.data()));
+        });
+
         icestomModManager = new IceStomModManager();
 
         eventManager = new EventManager(Path.of("events"));
 
-        timetrialDatabase = switch (config.database.type) {
+        var database = switch (config.database.type) {
             case "sqlite" -> {
                 try {
                     yield new SQLiteTimetrialDatabase(Path.of("db"));
@@ -196,6 +221,10 @@ public class IceStom {
             }
             default -> throw new RuntimeException("Unknown database type: " + config.database.type);
         };
+
+        // TODO: make it so you can choose for each
+        timetrialDatabase = database;
+        preferenceDatabase = database;
 
         pluginManager = new PluginManager(Path.of("plugins"));
         pluginManager.loadPlugins();
@@ -234,7 +263,7 @@ public class IceStom {
 
             interfaceHolder.startWatching(player);
 
-            if (!player.hasPermission("icestom.perfhud") && System.getProperty("icestom.dev") == null) return;
+            if (!player.hasPermission("icestom.perfhud").explicitlyAllowed() && !ICESTOM_DEV_MODE) return;
 
             perfHud.addViewer(player);
         });
@@ -244,8 +273,8 @@ public class IceStom {
 
             interfaceHolder.stopWatching(player);
 
-            if (player.getInstance() instanceof PlayerHolder playerHolder) {
-                playerHolder.drop(player);
+            if (player.getInstance() instanceof Transferable transferable) {
+                transferable.release(player);
             }
         });
 
@@ -285,13 +314,15 @@ public class IceStom {
         CommandManager commandManager = MinecraftServer.getCommandManager();
         commandManager.register(new BoatCommand());
         commandManager.register(new TimeTrialCommand());
+        commandManager.register(new SettingCommand());
         commandManager.register(new TrackCommand());
+        commandManager.register(new TimesCommand());
         commandManager.register(new SpawnCommand());
         commandManager.register(new EventCommand());
         commandManager.register(new ResetCommand());
         commandManager.register(new GamemodeCommand());
         commandManager.register(new PanelCommand());
-        commandManager.register(new PlaybackCommand());
+        commandManager.register(new PlayerCommand());
 
         InstanceManager instanceManager = MinecraftServer.getInstanceManager();
         instanceManager.registerInstance(spawnInstance);
@@ -306,23 +337,32 @@ public class IceStom {
             EventStage stage = eventManager.findParticipatingStage(player);
 
             if (stage != null) {
-                if (stage instanceof Instance is) {
-                    event.setSpawningInstance(is);
+                player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
+                        .expireCount(1)
+                        .handler(_ -> {
+                            player.scheduler().scheduleNextTick(() -> stage.acceptTransfer(player));
+                        })
+                        .build());
 
-                    player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
-                            .expireCount(1)
-                            .handler(_ -> {
-                                stage.consume(player);
-                            })
-                            .build());
-                }
+                event.setSpawningInstance(stage.getTransferDestination());
 
                 return;
             }
 
             event.setSpawningInstance(spawnInstance);
             player.setRespawnPoint(((SpawnInstance) spawnInstance).spawnLocation(player));
+
+            if (ICESTOM_DEV_MODE) {
+                player.eventNode().addListener(EventListener.builder(PlayerSpawnEvent.class)
+                        .expireCount(1)
+                        .handler(_ -> event.getPlayer().sendMessage(Component.translatable("message.icestom.dev_mode_warning")))
+                        .build());
+            }
         });
+
+        if (ICESTOM_DEV_MODE) {
+            OpenToLAN.open();
+        }
 
         IceStomConfig config = IceStomConfig.getConfig();
 
@@ -332,6 +372,11 @@ public class IceStom {
 
         minecraftServer.start(config.network.bind, config.network.port);
 
+        MinecraftServer.getPacketListenerManager().setConfigurationListener(ClientPacket.class, (packet, player) -> {
+            log.info("{}", packet);
+        });
+
+
         startPanel();
 
         Console console = new Console();
@@ -340,8 +385,6 @@ public class IceStom {
         consoleThread.start();
 
         MinecraftServer.getSchedulerManager().buildShutdownTask(console::stop);
-//        MinecraftServer.getSchedulerManager().buildShutdownTask(spark::shutdown);
-//        MinecraftServer.getSchedulerManager().scheduleTask(timeTrialManager::cullDeadTimetrialInstances, TaskSchedule.immediate(), TaskSchedule.tick(100));
     }
 
     public void setSpawnProvider(Supplier<SpawnInstance> spawnProvider) {
@@ -352,12 +395,12 @@ public class IceStom {
         this.boatProvider = boatProvider;
     }
 
-    public void setPermissionHandler(BiPredicate<UUID, String> permissionHandler) {
-        this.permissionHandler = permissionHandler;
+    public void setPermissionProvider(PermissionHandler permissionHandler) {
+        this.permissionProvider = permissionHandler;
     }
 
-    public BiPredicate<UUID, String> getPermissionHandler() {
-        return permissionHandler;
+    public PermissionHandler getPermissionProvider() {
+        return permissionProvider;
     }
 
     public Function<Key, Boat> getBoatProvider() { return boatProvider; }
@@ -368,6 +411,7 @@ public class IceStom {
     public TranslationManager getTranslationManager() { return translationManager; }
     public SpawnInstance getSpawnInstance() { return (SpawnInstance) spawnInstance; }
     public TimetrialDatabase getTimetrialDatabase() { return timetrialDatabase; }
+    public PreferenceDatabase getPreferenceDatabase() { return preferenceDatabase; }
     public EventManager getEventManager() { return eventManager; }
     public PreferenceRegistry getPreferenceRegistry() { return preferenceRegistry; }
     public @Nullable PanelServer getPanelServer() { return panelServer; }

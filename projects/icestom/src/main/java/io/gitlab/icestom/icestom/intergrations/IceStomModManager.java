@@ -47,10 +47,10 @@ public class IceStomModManager implements EventHandler<Event> {
                 }
         );
 
-        MinecraftServer.getPacketListenerManager().setConfigurationListener(
-                ClientPluginMessagePacket.class,
-                (packet, connection) -> {
-                    onPluginMessage(connection, packet.channel(), packet.data());
+        MinecraftServer.getGlobalEventHandler().addListener(
+                PlayerPluginMessageEvent.class,
+                (event) -> {
+                    onPluginMessage(event.getPlayer(), event.getIdentifier(), event.getMessage());
                 }
         );
     }

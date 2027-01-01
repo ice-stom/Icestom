@@ -2,23 +2,23 @@ package io.gitlab.icestom.icestom.entity;
 
 import net.kyori.adventure.key.Key;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
-import net.minestom.server.event.player.PlayerEntityInteractEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
-import net.minestom.server.item.Material;
+import net.minestom.server.instance.Chunk;
 import net.minestom.server.network.packet.client.play.ClientVehicleMovePacket;
 import net.minestom.server.network.packet.server.play.EntityHeadLookPacket;
-import net.minestom.server.tag.Tag;
+import net.minestom.server.network.packet.server.play.EntityRotationPacket;
+import net.minestom.server.utils.PacketViewableUtils;
 import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 public class Boat extends Entity {
-
-    private final Map<Integer, Float> lastSentYaw = new HashMap<>();
 
     public Boat(Key type) {
         if (!type.namespace().equals(Key.MINECRAFT_NAMESPACE)) {
@@ -26,21 +26,15 @@ public class Boat extends Entity {
             throw new RuntimeException("Invalid boat type " + type);
         }
 
-        super(EntityType.OAK_BOAT);
+        EntityType entityType = EntityType.fromKey(type);
+
+        if (entityType == null) {
+            throw new RuntimeException("Unknown boat type " + type);
+        }
+
+        super(entityType);
 
         hasPhysics = false;
-
-        eventNode().addListener(PlayerEntityInteractEvent.class, entityInteractEvent -> {
-            if (getPassengers().size() >= 2) return;
-
-            addPassenger(entityInteractEvent.getPlayer());
-        });
-
-        eventNode().addListener(PlayerPacketEvent.class, event -> {
-            if (event.getPacket() instanceof ClientVehicleMovePacket clientVehicleMovePacket) {
-                teleport(clientVehicleMovePacket.position());
-            }
-        });
     }
 
     @Override
@@ -51,24 +45,14 @@ public class Boat extends Entity {
     }
 
     @Override
-    protected void movementTick() {}
+    public void remove() {
+        getPassengers().forEach(this::removePassenger);
+
+        sendPacketToViewers(this.getPassengersPacket());
+
+        super.remove();
+    }
 
     @Override
-    public void tick(long time) {
-        super.tick(time);
-
-        float yaw = getPosition().yaw();
-
-        lastSentYaw.keySet().removeIf(id -> getPassengers().stream().noneMatch(p -> p.getEntityId() == id));
-
-        for (Entity passenger : getPassengers()) {
-            if (!(passenger instanceof Player player)) continue;
-
-            Float last = lastSentYaw.get(player.getEntityId());
-            if (last != null && last == yaw) continue;
-
-            lastSentYaw.put(player.getEntityId(), yaw);
-            sendPacketToViewers(new EntityHeadLookPacket(player.getEntityId(), yaw));
-        }
-    }
+    protected void movementTick() {}
 }

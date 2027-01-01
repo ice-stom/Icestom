@@ -1,19 +1,18 @@
 plugins {
     id("java")
     `maven-publish`
+    id("com.gradleup.shadow") version("9.4.3")
 }
 
 group = "io.gitlab.icestom"
-version = "0.0.1"
+version = "0.0.2"
 
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    implementation("org.slf4j:slf4j-api:2.0.17")
-    implementation("at.yawk.lz4:lz4-java:1.11.3")
-    implementation("ch.qos.logback:logback-classic:1.5.32")
+    implementation("at.yawk.lz4:lz4-java:1.11.4")
 
     testImplementation(platform("org.junit:junit-bom:6.0.0"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -28,10 +27,29 @@ tasks.test {
     useJUnitPlatform()
 }
 
+tasks.shadowJar {
+    archiveClassifier.set("")
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {
             from(components["java"])
+        }
+    }
+
+    repositories {
+        maven {
+            name = "GitHubPackages"
+
+            url = uri(
+                "https://maven.pkg.github.com/ice-stom/icestom"
+            )
+
+            credentials {
+                username = System.getenv("GITHUB_ACTOR")
+                password = System.getenv("GITHUB_TOKEN")
+            }
         }
     }
 }

@@ -1,8 +1,9 @@
 # IceStom Configuration
-# https://gitlab.com/IceStom/IceStom
+# https://github.com/ice-stom/IceStom
 [icestom]
 leaderboard_rows = 15
 reset_item = "minecraft:barrier"
+experimental_enable_tracklua = false # This is unstable!
 
 [library]
 local = "file://./tracks"
@@ -17,7 +18,16 @@ table_prefix = ""
 
 [openboatutils]
 block_unstable = true
+require_installed = false
 interpolation_compatibility = true
+
+[openboatutils.verifier]
+enabled = false
+require_verification = true
+stealth_mode = true # kick messages are super generic
+silent_mode = true # malicious attempts aren't blocked
+master_key = "openboatutils.pub.pem"
+build_folder = "./openboatutils"
 
 [network]
 bind = "0.0.0.0"
@@ -41,7 +51,6 @@ bind = "0.0.0.0"
 port = 8080
 public_url = ""
 session_minutes = 60
-dev_root = ""
 
 [eschaton]
 enabled = false

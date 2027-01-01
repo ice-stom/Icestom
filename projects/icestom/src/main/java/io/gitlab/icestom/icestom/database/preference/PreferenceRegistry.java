@@ -2,11 +2,17 @@ package io.gitlab.icestom.icestom.database.preference;
 
 import net.kyori.adventure.key.Key;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 public class PreferenceRegistry {
     private final Map<Key, PreferenceKey<?>> registry = new HashMap<>();
+
+    public Collection<PreferenceKey<?>> getRegistry() {
+        return registry.values();
+    }
 
     public <T> PreferenceKey<T> register(PreferenceKey<T> key) {
         if (registry.putIfAbsent(key.key(), key) != null) {

@@ -1,6 +1,6 @@
 package io.gitlab.icestom.icestom.stages.race.event;
 
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.EventParticipant;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
 import org.jetbrains.annotations.NotNull;
 

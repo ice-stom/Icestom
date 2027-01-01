@@ -5,9 +5,8 @@ import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 
 public class ManagedTimetrialInstance extends TimeTrialingInstance {
-
-    public ManagedTimetrialInstance(TrackLibrary.Ticket loadTicket, Track track) {
-        super(IceStom.getInstance().getTrackLibrary().newReference(loadTicket), track);
+    public ManagedTimetrialInstance(LoadedTrackBundle loadedTrackBundle) {
+        super(loadedTrackBundle);
     }
 
     @Override

@@ -1,7 +1,7 @@
 package io.gitlab.icestom.icestom.command;
 
 import io.gitlab.icestom.icestom.IceStom;
-import io.gitlab.icestom.icestom.entity.IceStomPlayer;
+import io.gitlab.icestom.icestom.command.helper.Permissions;
 import io.gitlab.icestom.icestom.web.PanelServer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -22,6 +22,8 @@ public class PanelCommand extends Command {
     public PanelCommand() {
         super("panel");
 
+        setCondition(Permissions.require("icestom.command.panel", false));
+
         setDefaultExecutor(this::execute);
     }
 
@@ -37,14 +39,6 @@ public class PanelCommand extends Command {
 
         UUID uuid = sender instanceof Player player ? player.getUuid() : null;
         String name = sender instanceof Player player ? player.getUsername() : "console";
-
-        boolean allowed = fromConsole
-                || (sender instanceof IceStomPlayer player && player.hasPermission("icestom.panel"));
-
-        if (!allowed) {
-            sender.sendMessage(Component.translatable("command.panel.not_allowed"));
-            return;
-        }
 
         String link = panel.createLink(uuid, name);
 

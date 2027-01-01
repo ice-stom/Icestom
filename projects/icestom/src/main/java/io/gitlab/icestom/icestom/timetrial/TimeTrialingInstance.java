@@ -1,31 +1,25 @@
 package io.gitlab.icestom.icestom.timetrial;
 
 import com.google.protobuf.ByteString;
-import io.github.openboatutils.protocol.channels.OBUSettingsPacket;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.command.BoatCommand;
-import io.gitlab.icestom.icestom.config.IceStomConfig;
 import io.gitlab.icestom.icestom.database.TimetrialDatabase;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
 import io.gitlab.icestom.icestom.entity.TimetrialLeaderboard;
 import io.gitlab.icestom.icestom.instance.BoatedTrackInstance;
-import io.gitlab.icestom.icestom.instance.SpawnLocation;
+import io.gitlab.icestom.icestom.instance.Spawn;
 import io.gitlab.icestom.icestom.timetrial.event.*;
 import io.gitlab.icestom.icestom.timetrial.lap.*;
 import io.gitlab.icestom.icestom.track.PlayerMovement;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.colliders.CrossCollider;
-import io.gitlab.icestom.icestom.track.event.TrackColliderEvent;
-import io.gitlab.icestom.icestom.track.event.TrackRegionEnterEvent;
-import io.gitlab.icestom.icestom.track.event.TrackTriggerPassEvent;
-import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import io.gitlab.icestom.icestom.ui.event.GenericErrorMessageEvent;
 import io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager;
 import io.gitlab.icestom.linefold.LZ4SinglePositionWriter;
 import io.gitlab.icestom.protocol.ISChannel;
 import io.gitlab.icestom.protocol.packets.timetrial.ClientboundTimetrial;
 import io.gitlab.icestom.protocol.packets.timetrial.clientbound.ServerPBLine;
+import io.gitlab.icestom.tracklua.userdata.LuaEvent;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -37,47 +31,38 @@ import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerGameModeRequestEvent;
-import net.minestom.server.event.player.PlayerStartSneakingEvent;
+import net.minestom.server.event.player.PlayerInputEvent;
 import net.minestom.server.event.player.PlayerUseItemEvent;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.inventory.PlayerInventory;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.server.common.PluginMessagePacket;
 import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayOutputStream;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.Consumer;
 
 import static io.gitlab.icestom.icestom.IceStom.RECORDINGS_PATH;
-import static io.gitlab.icestom.icestom.intergrations.OpenBoatUtilsManager.writePacket;
 import static io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager.getHolder;
 
 @SuppressWarnings("UnstableApiUsage")
-public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLocation {
+public class TimeTrialingInstance extends BoatedTrackInstance implements Spawn {
 
     private static final Logger log = LoggerFactory.getLogger(TimeTrialingInstance.class);
 
     private static final Key MOD_FEATURE_TIMETRIAL = Key.key(IceStom.NAMESPACE, "timetrial");
 
-    private static final PluginMessagePacket no_collision_packet;
-
     private static final ByteString linefoldEmpty;
 
     static {
-        try {
-            no_collision_packet = writePacket(new OBUSettingsPacket.CollisionMode(OBUSettingsPacket.CollisionModes.NO_BOATS_AND_PLAYERS));
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-
         ByteArrayOutputStream os = new ByteArrayOutputStream();
 
         try {
@@ -96,9 +81,6 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
 
     private final Map<UUID, Pos> practicePoints = new HashMap<>();
 
-    private final ItemStack RESET_ITEM = ItemStack.of(Objects.requireNonNull(Material.fromKey(IceStomConfig.getConfig().icestom.reset_item)))
-            .withCustomName(Component.text("Reset", NamedTextColor.RED).style(Style.style().decoration(TextDecoration.ITALIC, false)));
-
     private final ItemStack BOAT_ITEM = ItemStack.of(Material.OAK_BOAT)
             .withCustomName(Component.text("Boat", NamedTextColor.GREEN).style(Style.style().decoration(TextDecoration.ITALIC, false)));
 
@@ -108,14 +90,21 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     private final ItemStack SPAWN_ITEM = ItemStack.of(Material.RED_BED)
             .withCustomName(Component.text("Return to spawn", NamedTextColor.RED).style(Style.style().decoration(TextDecoration.ITALIC, false)));
 
+    private final ItemStack SHOW_PLAYERS_ITEM = ItemStack.of(Material.LIME_DYE)
+            .withCustomName(Component.text("Players: Visible", NamedTextColor.GREEN).style(Style.style().decoration(TextDecoration.ITALIC, false)));
+
+    private final ItemStack HIDE_PLAYERS_ITEM = ItemStack.of(Material.RED_DYE)
+            .withCustomName(Component.text("Players: Hidden", NamedTextColor.RED).style(Style.style().decoration(TextDecoration.ITALIC, false)));
+
     private final TimetrialLeaderboard leaderboard;
 
-    private final Map<UUID, TickLocation> lastPosition = new HashMap<>();
 
-    public TimeTrialingInstance(TrackLibrary.Ticket ticket, Track track) {
-        super(ticket, track);
+    public TimeTrialingInstance(LoadedTrackBundle loadedTrackBundle) {
+        super(loadedTrackBundle);
 
-        eventNode().addListener(PlayerStartSneakingEvent.class, event -> {
+        eventNode().addListener(PlayerInputEvent.class, event -> {
+            if (!event.hasPressedShiftKey()) return;
+
             final Player player = event.getPlayer();
 
             endTimeTrial(player.getUuid());
@@ -136,10 +125,14 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
         });
 
         eventNode().addListener(PlayerUseItemEvent.class, event -> {
-            final Player player = event.getPlayer();
+            final IceStomPlayer player = (IceStomPlayer) event.getPlayer();
             final ItemStack itemStack = event.getItemStack();
 
             if (itemStack == RESET_ITEM) {
+                Boat boat = getBoat(player);
+
+                if (boat != null && boat.getPosition().distanceSquared(track.getSpawnLocation()) < 1e-4) return;
+
                 resetPlayer(player);
             } else if (itemStack == BOAT_ITEM) {
                 BoatCommand.spawnBoat(player);
@@ -153,11 +146,20 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
                 }
             } else if (itemStack == SPAWN_ITEM) {
                 teleportToSpawn(player);
+            } else if (itemStack == SHOW_PLAYERS_ITEM || itemStack == HIDE_PLAYERS_ITEM) {
+                boolean current = player.preference(LONELY);
+                boolean now = player.preference(LONELY, !current);
+
+                if (now) {
+                    player.sendMessage(Component.translatable("preference.lonely.enabled"));
+                } else {
+                    player.sendMessage(Component.translatable("preference.lonely.disabled"));
+                }
             }
         });
 
         eventNode().addListener(ItemDropEvent.class, event -> {
-            final Player player = event.getPlayer();
+            final IceStomPlayer player = (IceStomPlayer) event.getPlayer();
             final ItemStack itemStack = event.getItemStack();
 
             event.setCancelled(true);
@@ -183,35 +185,34 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
                 }
             } else if (itemStack == SPAWN_ITEM) {
                 teleportToSpawn(player);
+            } else if (itemStack == SHOW_PLAYERS_ITEM || itemStack == HIDE_PLAYERS_ITEM) {
+                boolean current = player.preference(LONELY);
+                boolean now = player.preference(LONELY, !current);
+
+                if (now) {
+                    player.sendMessage(Component.translatable("preference.lonely.enabled"));
+                } else {
+                    player.sendMessage(Component.translatable("preference.lonely.disabled"));
+                }
             }
         });
 
         leaderboard = new TimetrialLeaderboard(track);
         interfaceHolder = getHolder(TimeTrialingInstance.class, this);
-
-        subscribeRegionId("icestom.reset");
-        subscribeTriggerId("icestom.reset");
-
-        Consumer<TrackColliderEvent> handle_reset = event -> {
-            final Player player = event.getPlayer();
-
-            if (event.getTag().equals("icestom.reset")) {
-                TimedLap lap = getTimedLap(player.getUuid());
-
-                if (lap == null) return;
-
-                Pos reset_point = track.getLocations().getOrDefault("icestom.reset_" + lap.getLastReachedCheckpoint(), track.getSpawnLocation());
-
-                createBoat(player, reset_point);
-            }
-        };
-
-        eventNode().addListener(TrackRegionEnterEvent.class, handle_reset::accept);
-        eventNode().addListener(TrackTriggerPassEvent.class, handle_reset::accept);
     }
 
     @Override
-    public @Nullable Boat removeBoat(Player player) {
+    public boolean resetToLastCheckpoint(Player player) {
+        @Nullable TimedLap lap = getTimedLap(player.getUuid());
+
+        if (lap == null) return false;
+
+        createBoat(player, getCheckpointReset(lap.getLastReachedCheckpoint()));
+        return true;
+    }
+
+    @Override
+    public @Nullable Boat removeBoat(@NonNull Player player) {
         Boat boat = super.removeBoat(player);
 
         player.setAllowFlying(true);
@@ -249,10 +250,7 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     }
 
     private TimedLap startTimedLap(UUID player, @Nullable TickLocation previous, TickLocation location, long tick_delta, int checkpoint) {
-        @Nullable TimeTrialResult best_result =
-                IceStom.getInstance().getTimetrialDatabase().getBestAttempt(player, track.getId());
-
-        TimedLap timedLap = new TimedLap(track, best_result, new Split(
+        TimedLap timedLap = new TimedLap(track, getPersonalBest(player), new Split(
                 location.tick() * 50,
                 tick_delta,
                 checkpoint
@@ -272,6 +270,8 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
         MinecraftServer.getGlobalEventHandler()
                 .call(new TimeTrialCheckpointAdvancedEvent(this, timedLap, Objects.requireNonNull(getPlayerByUuid(player))));
 
+        if (lua != null) lua.queueEvent(new LuaEvent.Checkpoint(player, 0));
+
         return timedLap;
     }
 
@@ -284,6 +284,8 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
 
         for (TickLocation movement : movements) {
             UUID player = movement.player();
+
+            if (isBeforeTeleport(movement)) continue;
 
             int next_no = 0;
             @Nullable TimedLap lap = getTimedLap(player);
@@ -346,6 +348,11 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
                 ArrayDeque<TickLocation> playerQueue = bucket.get(player);
                 playerQueue.poll();
 
+                if (isBeforeTeleport(location)) {
+                    bucket.remove(player);
+                    continue;
+                }
+
                 TickLocation previous = lastPosition.put(player, location);
 
                 Long tick_delta = hits.get(location);
@@ -354,6 +361,7 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
                     if (playerQueue.isEmpty()) bucket.remove(player);
                     continue;
                 }
+
 
                 bucket.remove(player);
 
@@ -371,13 +379,13 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
                     MinecraftServer.getGlobalEventHandler()
                             .call(new TimeTrialCheckpointAdvancedEvent(this, lap, Objects.requireNonNull(getPlayerByUuid(player))));
 
-                    if (finished) {
-                        endTimeTrial(player);
+                    if (lua != null) lua.queueEvent(new LuaEvent.Checkpoint(player, checkpoint));
 
-                        if (track.isLooped()) {
+                    if (finished) {
+                        completeLap(player, lap, () -> {
                             startTimedLap(player, previous, location, tick_delta, 0);
                             lastPosition.put(player, location);
-                        }
+                        });
                     }
                 }
 
@@ -397,6 +405,24 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
                 checkpointQueue.add(checkpoint);
             }
         }
+    }
+
+    protected void completeLap(UUID player, TimedLap lap, Runnable startNextLap) {
+        endTimeTrial(player);
+
+        if (track.isLooped()) startNextLap.run();
+    }
+
+    public boolean allowsManualReset() {
+        return true;
+    }
+
+    protected @Nullable TimedLapResultSource getPersonalBest(UUID player) {
+        return IceStom.getInstance().getTimetrialDatabase().getBestAttempt(player, track.getId());
+    }
+
+    protected boolean savesToLeaderboard() {
+        return true;
     }
 
     @Override
@@ -419,10 +445,13 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
         PlayerInventory inventory = player.getInventory();
 
         inventory.clear();
-        inventory.setItemStack(0, RESET_ITEM);
         inventory.setItemStack(1, BOAT_ITEM);
-        inventory.setItemStack(2, PRACTICE_ITEM);
         inventory.setItemStack(8, SPAWN_ITEM);
+
+        if (allowsManualReset()) {
+            inventory.setItemStack(0, RESET_ITEM);
+            inventory.setItemStack(2, PRACTICE_ITEM);
+        }
     }
 
     public @Nullable TimedLap getTimedLap(UUID player) {
@@ -466,7 +495,7 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
             boolean is_best_checkpoints = !is_first && result.splits().size() > best.splits().size();
             boolean is_best_time = !is_first && result.splits().size() == best.splits().size() && result.getTime() < best.getTime();
 
-            boolean is_improvement = is_first || is_best_checkpoints || is_best_time;
+            boolean is_improvement = savesToLeaderboard() && (is_first || is_best_checkpoints || is_best_time);
 
             if (is_improvement) {
 
@@ -515,8 +544,10 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     }
 
     @Override
-    public void consume(Player player) {
-        super.consume(player);
+    public void acceptTransfer(Player player) {
+        super.acceptTransfer(player);
+
+        resetPlayer(player);
 
         interfaceHolder.startWatching(player);
 
@@ -566,8 +597,8 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
     }
 
     @Override
-    public void drop(Player player) {
-        super.drop(player);
+    public void release(Player player) {
+        super.release(player);
 
         endTimeTrial(player.getUuid());
 
@@ -578,12 +609,18 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements SpawnLo
         player.getInventory().clear();
 
         player.sendPacket(no_collision_packet);
+        player.updateViewerRule(null);
 
         interfaceHolder.stopWatching(player);
     }
 
     private void teleportToSpawn(Player player) {
-        drop(player);
-        IceStom.getInstance().getSpawnInstance().consume(player);
+        ((IceStomPlayer) player).setInstance(IceStom.getInstance().getSpawnInstance());
+        this.release(player);
+    }
+
+    @Override
+    public Instance getTransferDestination() {
+        return this;
     }
 }

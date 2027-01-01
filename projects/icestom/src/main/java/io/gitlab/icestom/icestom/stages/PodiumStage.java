@@ -1,15 +1,12 @@
 package io.gitlab.icestom.icestom.stages;
 
 import io.gitlab.icestom.icestom.entity.Snowball;
-import io.gitlab.icestom.icestom.event.Stateful;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.state.Stateful;
+import io.gitlab.icestom.icestom.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
-import io.gitlab.icestom.icestom.event.Result;
-import io.gitlab.icestom.icestom.event.ParticipantStore;
+import io.gitlab.icestom.icestom.event.ActiveWorkSet;
 import io.gitlab.icestom.icestom.instance.TrackInstance;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.TrackEventStage;
-import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.TextColor;
@@ -39,9 +36,9 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
             Component.text("3rd", TextColor.color(0x916b32))
     };
 
-    private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
+    private final CompletableFuture<WorkSet> future = new CompletableFuture<>();
 
-    private final ParticipantStore participantStore = new ParticipantStore();
+    private final ActiveWorkSet activeWorkSet = new ActiveWorkSet();
 
     private final String stageName;
 
@@ -81,15 +78,13 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
     }
 
     @Override
-    public CompletableFuture<List<Result<EventParticipant>>> begin(List<Result<EventParticipant>> results) {
+    public CompletableFuture<WorkSet> begin(WorkSet workSet) {
         MinecraftServer.getInstanceManager()
                 .registerSharedInstance(this);
 
-        for (Result<EventParticipant> result : results) {
-            participantStore.addParticipant(result.getParticipant());
-        }
+        activeWorkSet.addFrom(workSet);
 
-        teleportAllParticipants(results);
+        teleportParticipants(activeWorkSet);
 
         start();
 
@@ -114,8 +109,8 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
 
     @Override
     public Pos spawnLocation(Player player) {
-        EventParticipant participant = participantStore.getParticipantFromPlayer(player.getUuid());
-        int position = participantStore.getIndexOfParticipant(participant);
+        EventParticipant participant = activeWorkSet.getParticipantFromPlayer(player.getUuid());
+        int position = activeWorkSet.getIndexOfParticipant(participant);
 
         Pos podiumLocation = track.getLocations().get("icestom.podium_" + position);
 
@@ -132,9 +127,14 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
     }
 
     @Override
-    public List<StateChange<PodiumState>> getStageChanges() {
+    public PodiumState getEndState() {
+        return PodiumState.END;
+    }
+
+    @Override
+    public List<Transition<PodiumState>> getTransitions() {
         return List.of(
-                new StateChange<>("End", PodiumState.PODIUM, PodiumState.END, this::end)
+                new Transition<>("End", PodiumState.PODIUM, PodiumState.END, this::end, null)
         );
     }
 
@@ -146,7 +146,7 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
             player.getInventory().addItemStack(ItemStack.of(Material.SNOWBALL));
         }
 
-        List<EventParticipant> podium = new ArrayList<>(participantStore.getParticipants().stream().limit(3).toList());
+        List<EventParticipant> podium = new ArrayList<>(activeWorkSet.participants().stream().limit(3).toList());
         Collections.reverse(podium);
 
         Iterator<EventParticipant> participantIterator = podium.iterator();
@@ -196,13 +196,7 @@ public class PodiumStage extends TrackInstance implements TrackEventStage, State
         if (state != PodiumState.PODIUM) return;
         state = PodiumState.END;
 
-        List<Result<EventParticipant>> results = new ArrayList<>();
-
-        for (EventParticipant participant : participantStore.getParticipants()) {
-            results.add(new Result<>(participant));
-        }
-
-        future.complete(results);
+        future.complete(new WorkSet(activeWorkSet));
     }
 
     public static CompletableFuture<PodiumStage> create(Map<String, Object> options) {

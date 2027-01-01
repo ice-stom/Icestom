@@ -3,13 +3,14 @@ package io.gitlab.icestom.icestom.web;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.gitlab.icestom.icestom.IceStom;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.EventManager;
+import io.gitlab.icestom.icestom.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.lua.LuaEvent;
+import io.gitlab.icestom.icestom.event.lua.LuaEventInput;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
-import io.gitlab.icestom.icestom.event.IceStomEvent;
 import io.gitlab.icestom.icestom.event.stage.StageOption;
 import io.gitlab.icestom.icestom.event.stage.StageSchema;
-import io.gitlab.icestom.icestom.event.Signups;
-import io.gitlab.icestom.icestom.event.Stateful;
+import io.gitlab.icestom.icestom.event.state.Stateful;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
 import io.gitlab.icestom.icestom.util.UsernameCache;
 import net.kyori.adventure.key.Key;
@@ -20,7 +21,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,14 +31,14 @@ final class Snapshots {
     static JsonObject state() {
         JsonObject root = new JsonObject();
 
-        JsonArray events = new JsonArray();
+        JsonArray instances = new JsonArray();
         Set<Player> busy = new HashSet<>();
 
-        for (IceStomEvent<EventParticipant> event : IceStom.getInstance().getEventManager().getActiveEvents()) {
-            events.add(event(event, busy));
+        for (EventManager.EventInstance instance : IceStom.getInstance().getEventManager().getInstances()) {
+            instances.add(instance(instance, busy));
         }
 
-        root.add("events", events);
+        root.add("instances", instances);
 
         JsonArray players = new JsonArray();
 
@@ -53,25 +53,11 @@ final class Snapshots {
 
         root.add("players", players);
 
-        root.add("signups", IceStom.getInstance().getEventManager().readSignups(Snapshots::signups));
+//        root.add("signups", IceStom.getInstance().getEventManager().readSignups(Snapshots::signups));
 
         return root;
     }
 
-    private static JsonObject signups(Map<String, Signups> all) {
-        JsonObject json = new JsonObject();
-
-        all.forEach((definition, sheet) -> {
-            JsonObject entry = new JsonObject();
-            entry.addProperty("open", sheet.isOpen());
-            entry.add("drivers", signedPlayers(sheet.getDrivers()));
-            entry.add("reserves", signedPlayers(sheet.getReserves()));
-
-            json.add(definition, entry);
-        });
-
-        return json;
-    }
 
     private static JsonArray signedPlayers(List<UUID> uuids) {
         JsonArray array = new JsonArray();
@@ -92,11 +78,16 @@ final class Snapshots {
         return array;
     }
 
-    private static JsonObject event(IceStomEvent<EventParticipant> event, Set<Player> busy) {
+    private static JsonObject instance(EventManager.EventInstance instance, Set<Player> busy) {
+        LuaEvent<EventParticipant> event = instance.event();
+
         JsonObject json = new JsonObject();
-        json.addProperty("id", event.getId().toString());
-        json.addProperty("name", event.getStageName());
+        json.addProperty("id", instance.id().toString());
+        json.addProperty("definition", instance.definition());
+        json.addProperty("name", event.getDescription());
+        json.addProperty("started", event.isStarted());
         json.addProperty("running", event.isRunning());
+        json.add("inputs", inputs(instance));
 
         JsonArray stages = new JsonArray();
 
@@ -107,6 +98,27 @@ final class Snapshots {
         json.add("stages", stages);
 
         return json;
+    }
+
+    private static JsonArray inputs(EventManager.EventInstance instance) {
+        JsonArray array = new JsonArray();
+
+        instance.event().getInputs().entrySet()
+                .forEach(entry -> {
+                    LuaEventInput<?> input = entry.getValue();
+                    Object value = instance.inputValues().get(entry.getKey());
+
+                    JsonObject json = new JsonObject();
+                    json.addProperty("key", entry.getKey());
+                    json.addProperty("label", input.name());
+                    json.addProperty("description", input.description());
+                    json.addProperty("type", input.type().getSimpleName().toLowerCase(java.util.Locale.ROOT));
+                    json.addProperty("value", value == null ? null : String.valueOf(value));
+
+                    array.add(json);
+                });
+
+        return array;
     }
 
     private static JsonObject stage(EventStage stage, Set<Player> busy) {
@@ -122,7 +134,7 @@ final class Snapshots {
             Object current = stateful.getState();
             json.addProperty("state", String.valueOf(current));
 
-            for (Stateful.StateChange<?> change : stateful.getStageChanges()) {
+            for (Stateful.Transition<?> change : stateful.getTransitions()) {
                 if (change.before() != current) continue;
 
                 JsonObject transition = new JsonObject();

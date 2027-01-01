@@ -1,6 +1,6 @@
 package io.gitlab.icestom.tracklua;
 
-public interface WorldLuaHandle {
+public interface LuaWorld {
     boolean getWriteable();
 
     String getBlock(int x, int y, int z);

@@ -1,12 +1,14 @@
 package io.gitlab.icestom.icestom.event;
 
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.stage.EventStage;
 import net.minestom.server.entity.Player;
 
 import java.util.*;
 
-public class ParticipantStore {
+public class ActiveWorkSet implements EventStage.WorkSetView {
     private final List<EventParticipant> participants;
+    private final List<EventSpectator> spectators;
+    private final Map<String, Object> props;
 
     private final Map<UUID, EventParticipant> weakParticipantMap = new HashMap<>();
 
@@ -15,15 +17,45 @@ public class ParticipantStore {
 
     private final Map<EventParticipant, Player> weakPreviousActiveParticipant = new HashMap<>();
 
-    public ParticipantStore() {
-        this(List.of());
+    public ActiveWorkSet() {
+        this(List.of(), List.of(), Map.of());
     }
 
-    ParticipantStore(List<EventParticipant> initial) {
-        participants = new ArrayList<>(initial);
+    public ActiveWorkSet(EventStage.WorkSet workSet) {
+        this(workSet.participants(), workSet.spectators(), workSet.props());
+    }
+
+    private ActiveWorkSet(List<EventParticipant> participants, List<EventSpectator> spectators, Map<String, Object> props) {
+        this.participants = new ArrayList<>(participants);
+        this.spectators = new ArrayList<>(spectators);
+        this.props = new HashMap<>(props);
+
+        populateCache();
+    }
+
+    private void populateCache() {
         for (EventParticipant participant : participants) {
             weakParticipantMap.put(participant.getUuid(), participant);
+            participant.getPlayers().forEach(player -> weakParticipants.put(player, participant));
         }
+    }
+
+    public void addFrom(EventStage.WorkSet workSet) {
+        workSet.participants().forEach(this::addParticipant);
+        workSet.spectators().forEach(this::addSpectator);
+        workSet.props().forEach(this::setProp);
+    }
+
+    public void setProp(String key, Object value) {
+        props.put(key, value);
+    }
+
+    public void unsetProp(String key) {
+        props.remove(key);
+    }
+
+    public void addSpectator(EventSpectator spectator) {
+        spectators.add(spectator);
     }
 
     public void addParticipant(EventParticipant participant) {
@@ -36,7 +68,7 @@ public class ParticipantStore {
         participants.add(participant);
         weakParticipantMap.put(participant.getUuid(), participant);
 
-        participant.getPlayers().forEach(player -> weakParticipants.put(player, participant));
+        populateCache();
 
         weakActiveParticipants.put(participant.getCurrentPlayer(), participant);
         weakPreviousActiveParticipant.put(participant, participant.getCurrentPlayer());
@@ -68,10 +100,6 @@ public class ParticipantStore {
         return List.copyOf(weakActiveParticipants.keySet());
     }
 
-    public List<EventParticipant> getParticipants() {
-        return participants;
-    }
-
     public EventParticipant getParticipantFromId(UUID uuid) {
         return weakParticipantMap.get(uuid);
     }
@@ -94,5 +122,17 @@ public class ParticipantStore {
 
     public int getIndexOfParticipant(EventParticipant participant) {
         return participants.indexOf(participant);
+    }
+
+    public List<EventParticipant> participants() {
+        return participants;
+    }
+
+    public List<EventSpectator> spectators() {
+        return spectators;
+    }
+
+    public Map<String, Object> props() {
+        return props;
     }
 }

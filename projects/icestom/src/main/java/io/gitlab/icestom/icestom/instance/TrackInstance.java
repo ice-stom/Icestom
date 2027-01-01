@@ -7,7 +7,7 @@ import io.github.openboatutils.protocol.channels.OBUSettingsPacket;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
-import io.gitlab.icestom.icestom.instance.proxy.LuaTrackImpl;
+import io.gitlab.icestom.icestom.instance.proxy.LuaImplTrack;
 import io.gitlab.icestom.icestom.track.PlayerMovement;
 import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.colliders.CrossCollider;
@@ -25,7 +25,7 @@ import io.gitlab.icestom.stomtrack.TrackLoader;
 import io.gitlab.icestom.stomtrack.impl.MutableTrackFile;
 import io.gitlab.icestom.tracklua.LuaFileSystem;
 import io.gitlab.icestom.tracklua.TrackLua;
-import io.gitlab.icestom.tracklua.userdata.LuaEventProxy;
+import io.gitlab.icestom.tracklua.userdata.LuaEvent;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.nbt.ListBinaryTag;
 import net.kyori.adventure.text.Component;
@@ -116,7 +116,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
 
         if (bundle.luaFileSystem.isPresent()) {
             try {
-                trackLua = new TrackLua(new LuaTrackImpl(this, bundle.luaFileSystem.get()));
+                trackLua = new TrackLua(new LuaImplTrack(this, bundle.luaFileSystem.get()));
             } catch (IOException e) {
                 log.error("Failed to load track lua!", e);
             }
@@ -184,7 +184,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
         super.tick(time);
 
         if (lua != null && !lua.isFinished()) {
-            lua.queueEvent(new LuaEventProxy.TickEventProxy(time));
+            lua.queueEvent(new LuaEvent.Tick(time));
             lua.bump();
         }
 
@@ -293,7 +293,7 @@ public abstract class TrackInstance extends BoatInstance implements Spawn {
 
                 for (String tag : tags) {
                     handler.call(new TrackTriggerPassEvent(tag, this, movement, player));
-                    if (lua != null) lua.queueEvent(new LuaEventProxy.TriggerCross(player.getUuid(), tag));
+                    if (lua != null) lua.queueEvent(new LuaEvent.TriggerCross(player.getUuid(), tag));
                 }
             });
         });

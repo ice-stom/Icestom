@@ -10,6 +10,8 @@ logback = "1.6.8"
 zstd = "1.5.7-7"
 javafmt = "0.3.0"
 
+adventure = "4.21.0"
+
 [libraries]
 minestom = { module = "net.minestom:minestom", version.ref = "minestom" }
 polar = { module = "dev.hollowcube:polar", version.ref = "polar" }
@@ -27,6 +29,9 @@ luau-natives-linux-x64 = { module = "dev.hollowcube:luau-natives-linux-x64", ver
 luau-natives-windows-x64 = { module = "dev.hollowcube:luau-natives-windows-x64", version.ref = "luau" }
 
 zstd = { group = "com.github.luben", name = "zstd-jni", version.ref = "zstd" }
+
+adventure-api = { module = "net.kyori:adventure-api", version.ref = "adventure" }
+adventure-text-serializer-gson = { module = "net.kyori:adventure-text-serializer-gson", version.ref = "adventure" }
 
 [bundles]
 luau-natives = ["luau-natives-linux-x64", "luau-natives-windows-x64"]

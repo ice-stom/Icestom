@@ -5,14 +5,14 @@ plugins {
 }
 
 group = "io.gitlab.icestom"
-version = "0.0.1"
+version = "0.0.2"
 
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    implementation("at.yawk.lz4:lz4-java:1.11.3")
+    implementation("at.yawk.lz4:lz4-java:1.11.4")
 
     testImplementation(platform("org.junit:junit-bom:6.0.0"))
     testImplementation("org.junit.jupiter:junit-jupiter")

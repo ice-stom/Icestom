@@ -12,16 +12,14 @@ import io.gitlab.icestom.icestom.instance.Spawn;
 import io.gitlab.icestom.icestom.timetrial.event.*;
 import io.gitlab.icestom.icestom.timetrial.lap.*;
 import io.gitlab.icestom.icestom.track.PlayerMovement;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.colliders.CrossCollider;
-import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import io.gitlab.icestom.icestom.ui.event.GenericErrorMessageEvent;
 import io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager;
 import io.gitlab.icestom.linefold.LZ4SinglePositionWriter;
 import io.gitlab.icestom.protocol.ISChannel;
 import io.gitlab.icestom.protocol.packets.timetrial.ClientboundTimetrial;
 import io.gitlab.icestom.protocol.packets.timetrial.clientbound.ServerPBLine;
-import io.gitlab.icestom.tracklua.userdata.LuaEventProxy;
+import io.gitlab.icestom.tracklua.userdata.LuaEvent;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -272,7 +270,7 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements Spawn {
         MinecraftServer.getGlobalEventHandler()
                 .call(new TimeTrialCheckpointAdvancedEvent(this, timedLap, Objects.requireNonNull(getPlayerByUuid(player))));
 
-        if (lua != null) lua.queueEvent(new LuaEventProxy.CheckpointEventProxy(player, 0));
+        if (lua != null) lua.queueEvent(new LuaEvent.Checkpoint(player, 0));
 
         return timedLap;
     }
@@ -381,7 +379,7 @@ public class TimeTrialingInstance extends BoatedTrackInstance implements Spawn {
                     MinecraftServer.getGlobalEventHandler()
                             .call(new TimeTrialCheckpointAdvancedEvent(this, lap, Objects.requireNonNull(getPlayerByUuid(player))));
 
-                    if (lua != null) lua.queueEvent(new LuaEventProxy.CheckpointEventProxy(player, checkpoint));
+                    if (lua != null) lua.queueEvent(new LuaEvent.Checkpoint(player, checkpoint));
 
                     if (finished) {
                         completeLap(player, lap, () -> {

@@ -5,6 +5,9 @@ export function createRunPane(ctx) {
     const definitionList = byId('definition-list');
     const eventList = byId('event-list');
 
+    // id -> { key, node, update }. Cards are reused so typing survives state pushes.
+    const cards = new Map();
+
     function render() {
         renderDefinitions();
         renderEvents();
@@ -25,8 +28,8 @@ export function createRunPane(ctx) {
         const actions = [
             el('button', {
                 class: 'button button-primary button-small',
-                text: 'Start',
-                onClick: () => startEvent(definition),
+                text: 'New instance',
+                onClick: (click) => instanceEvent(click.currentTarget, definition),
             }),
         ];
 
@@ -135,7 +138,20 @@ export function createRunPane(ctx) {
         });
     }
 
-    async function startEvent(definition) {
+    async function instanceEvent(button, definition) {
+        button.disabled = true;
+
+        try {
+            await api.createInstance(definition.name);
+            toast(`Created an instance of ${definition.title || definition.name}.`, 'good');
+        } catch (error) {
+            toast(error.message, 'error');
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    async function startEvent(event, readInputs) {
         const players = ctx.getState()?.players ?? [];
 
         if (players.length === 0) {
@@ -143,7 +159,7 @@ export function createRunPane(ctx) {
             return;
         }
 
-        const sheet = signupsOf(definition);
+        const sheet = signupsOf({ name: event.definition });
         const drivers = new Set(sheet.drivers.map((player) => player.uuid));
         const reserves = new Set(sheet.reserves.map((player) => player.uuid));
         const useSignups = drivers.size + reserves.size > 0;
@@ -154,8 +170,8 @@ export function createRunPane(ctx) {
         const checklist = el('div', { class: 'checklist' }, ordered.map((player) => {
             const note = player.inEvent ? 'already in an event'
                 : drivers.has(player.uuid) ? 'signed up'
-                : reserves.has(player.uuid) ? 'reserve'
-                : null;
+                    : reserves.has(player.uuid) ? 'reserve'
+                        : null;
 
             return el('label', {}, [
                 el('input', {
@@ -169,7 +185,7 @@ export function createRunPane(ctx) {
         }));
 
         const confirmed = await modal({
-            title: `Start ${definition.title || definition.name}`,
+            title: `Start ${event.name}`,
             body: [
                 el('p', {
                     class: 'field-hint',
@@ -187,8 +203,8 @@ export function createRunPane(ctx) {
         const participants = [...checklist.querySelectorAll('input:checked')].map((input) => input.value);
 
         try {
-            await api.runEvent(definition.name, participants);
-            toast(`Started ${definition.title || definition.name}.`, 'good');
+            await api.startInstance(event.id, participants, readInputs());
+            toast(`Started ${event.name}.`, 'good');
         } catch (error) {
             toast(error.message, 'error');
         }
@@ -213,21 +229,49 @@ export function createRunPane(ctx) {
     }
 
     function renderEvents() {
-        const events = ctx.getState()?.events ?? [];
+        const events = ctx.getState()?.instances ?? [];
+        const ids = new Set(events.map((event) => event.id));
+
+        for (const id of cards.keys()) {
+            if (!ids.has(id)) cards.delete(id);
+        }
 
         if (events.length === 0) {
-            replace(eventList, empty('Nothing is running. Start an event from the left.'));
+            replace(eventList, empty('No event instances. Create one from the left.'));
             return;
         }
 
-        replace(eventList, events.map(eventCard));
+        reconcile(eventList, events.map(cardFor));
     }
 
-    function eventCard(event) {
-        const stages = event.stages.length === 0
-            ? [el('p', { class: 'field-hint', text: 'Starting up, no stages yet.' })]
-            : event.stages.map((stage) => stageCard(event, stage));
+    // Only moves what is out of place: re-inserting a focused field would blur it.
+    function reconcile(parent, nodes) {
+        nodes.forEach((node, index) => {
+            if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
+        });
 
+        while (parent.children.length > nodes.length) parent.lastElementChild.remove();
+    }
+
+    function cardFor(event) {
+        // A pending card only needs rebuilding if its fields change, not their values
+        const key = event.started
+            ? JSON.stringify(event)
+            : JSON.stringify([event.name, (event.inputs ?? []).map(({ value, ...field }) => field)]);
+
+        let card = cards.get(event.id);
+
+        if (!card || card.key !== key) {
+            card = { key, ...(event.started ? { node: runningCard(event) } : pendingCard(event)) };
+            cards.set(event.id, card);
+        }
+
+        card.update?.(event);
+
+        return card.node;
+    }
+
+    function eventShell(event, actions, body) {
         return el('div', { class: 'card' }, [
             el('div', { class: 'card-head' }, [
                 el('div', {}, [
@@ -235,6 +279,7 @@ export function createRunPane(ctx) {
                     el('p', { class: 'card-sub', text: event.id }),
                 ]),
                 el('div', { class: 'card-actions' }, [
+                    ...actions,
                     el('button', {
                         class: 'button button-danger button-small',
                         text: 'Cancel',
@@ -242,8 +287,98 @@ export function createRunPane(ctx) {
                     }),
                 ]),
             ]),
-            el('div', { style: 'margin-top:12px' }, stages),
+            el('div', { style: 'margin-top:12px' }, body),
         ]);
+    }
+
+    function pendingCard(event) {
+        const fields = new Map();
+
+        // Unsaved edits: these are not overwritten by state pushes
+        const dirty = new Set();
+
+        const readInputs = () => Object.fromEntries([...fields].map(([name, field]) => [name, field.value]));
+
+        const rows = (event.inputs ?? []).map((input) => {
+            const field = inputField(input);
+            fields.set(input.key, field);
+
+            field.addEventListener('input', () => dirty.add(input.key));
+            field.addEventListener('change', async () => {
+                dirty.add(input.key);
+                const sent = field.value;
+
+                try {
+                    await api.setInputs(event.id, { [input.key]: sent });
+                    if (field.value === sent) dirty.delete(input.key);
+                } catch (error) {
+                    toast(error.message, 'error');
+                }
+            });
+
+            return el('label', { class: 'field' }, [
+                el('span', { text: input.label || input.key }),
+                field,
+                input.description ? el('span', { class: 'field-hint', text: input.description }) : null,
+            ]);
+        });
+
+        const start = el('button', {
+            class: 'button button-primary button-small',
+            text: 'Start',
+            onClick: () => startEvent(event, readInputs),
+        });
+
+        const node = eventShell(event, [start], [
+            el('p', { class: 'field-hint', text: `Not started. Instance of ${event.definition}.` }),
+            ...rows,
+        ]);
+
+        const update = (next) => {
+            for (const input of next.inputs ?? []) {
+                const field = fields.get(input.key);
+
+                if (!dirty.has(input.key) && field !== document.activeElement) {
+                    field.value = input.value ?? '';
+                }
+            }
+        };
+
+        return { node, update };
+    }
+
+    function inputField(input) {
+        if (input.type === 'boolean') {
+            return el('select', {}, [
+                el('option', { value: '', text: 'Choose…' }),
+                el('option', { value: 'true', text: 'Yes' }),
+                el('option', { value: 'false', text: 'No' }),
+            ]);
+        }
+
+        if (input.type === 'track') {
+            const tracks = ctx.getBootstrap()?.tracks ?? [];
+
+            return el('select', {}, [
+                el('option', { value: '', text: 'Choose a track…' }),
+                ...tracks.map((track) => el('option', { value: track, text: track })),
+            ]);
+        }
+
+        const numeric = ['double', 'float', 'integer', 'long', 'number'].includes(input.type);
+
+        return el('input', {
+            type: numeric ? 'number' : 'text',
+            step: numeric ? (['integer', 'long'].includes(input.type) ? '1' : 'any') : null,
+        });
+    }
+
+    function runningCard(event) {
+        const stages = event.stages.length === 0
+            ? [el('p', { class: 'field-hint', text: 'Starting up, no stages yet.' })]
+            : event.stages.map((stage) => stageCard(event, stage));
+
+        return eventShell(event, [], stages);
     }
 
     function stageCard(event, stage) {
@@ -330,16 +465,18 @@ export function createRunPane(ctx) {
 
     async function cancelEvent(event) {
         const confirmed = await modal({
-            title: 'Cancel this event?',
-            body: el('p', { text: `${event.name} will stop immediately and everyone taking part goes back to spawn.` }),
-            confirmLabel: 'Cancel event',
+            title: 'Cancel this instance?',
+            body: el('p', { text: event.started
+                    ? `${event.name} will stop immediately and everyone taking part goes back to spawn.`
+                    : `This unstarted instance of ${event.name} will be discarded.` }),
+            confirmLabel: 'Cancel instance',
         });
 
         if (!confirmed) return;
 
         try {
-            await api.cancelEvent(event.id);
-            toast('Event cancelled.', 'good');
+            await api.cancelInstance(event.id);
+            toast('Instance cancelled.', 'good');
         } catch (error) {
             toast(error.message, 'error');
         }

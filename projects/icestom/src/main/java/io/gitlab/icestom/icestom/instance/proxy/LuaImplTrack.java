@@ -5,8 +5,8 @@ import io.gitlab.icestom.icestom.track.converter.PositionConverter;
 import io.gitlab.icestom.stomtrack.TrackFile;
 import io.gitlab.icestom.stomtrack.type.Location;
 import io.gitlab.icestom.tracklua.LuaFileSystem;
-import io.gitlab.icestom.tracklua.TrackLuaHandle;
-import io.gitlab.icestom.tracklua.WorldLuaHandle;
+import io.gitlab.icestom.tracklua.LuaTrackHandle;
+import io.gitlab.icestom.tracklua.LuaWorld;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 
@@ -14,12 +14,12 @@ import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.UUID;
 
-public class LuaTrackImpl implements TrackLuaHandle {
+public class LuaImplTrack implements LuaTrackHandle {
 
     private final WeakReference<TrackInstance> trackRef;
     private final WeakReference<LuaFileSystem> luaFileSystemRef;
 
-    public LuaTrackImpl(TrackInstance trackInstance, LuaFileSystem luaFileSystemRef) {
+    public LuaImplTrack(TrackInstance trackInstance, LuaFileSystem luaFileSystemRef) {
         this.trackRef = new WeakReference<>(trackInstance);
         this.luaFileSystemRef = new WeakReference<>(luaFileSystemRef);
     }
@@ -50,7 +50,7 @@ public class LuaTrackImpl implements TrackLuaHandle {
         return trackInstance.getPlayers().stream().map(Entity::getUuid).toList();
     }
 
-    public WorldLuaHandle getWorld() {
+    public LuaWorld getWorld() {
         TrackInstance trackInstance = unref(trackRef);
 
         return new LuaMutableTrackInstance(trackInstance);

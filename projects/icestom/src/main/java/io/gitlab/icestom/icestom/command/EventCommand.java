@@ -1,17 +1,19 @@
 package io.gitlab.icestom.icestom.command;
 
 import io.gitlab.icestom.icestom.IceStom;
+import io.gitlab.icestom.icestom.command.helper.FuzzyFinder;
 import io.gitlab.icestom.icestom.command.helper.Permissions;
-import io.gitlab.icestom.icestom.event.*;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.EventManager;
+import io.gitlab.icestom.icestom.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.IceStomEvent;
-import io.gitlab.icestom.icestom.event.Result;
+import io.gitlab.icestom.icestom.event.SoloParticipant;
 import io.gitlab.icestom.icestom.event.lua.LuaEvent;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
+import io.gitlab.icestom.icestom.event.state.Stateful;
 import io.gitlab.icestom.icestom.stages.race.RaceStage;
-import io.gitlab.icestom.icestom.util.UsernameCache;
 import net.hollowcube.luau.compiler.LuauCompileException;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.translation.Argument;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.CommandSender;
@@ -24,11 +26,8 @@ import net.minestom.server.entity.Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
+import java.nio.file.NoSuchFileException;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Predicate;
@@ -41,20 +40,22 @@ public class EventCommand extends Command {
     public EventCommand() {
         super("event");
 
-        addSubcommand(new EventRunCommand());
+        addSubcommand(new EventInstanceCommand());
+        addSubcommand(new EventInputCommand());
+        addSubcommand(new EventStartCommand());
+        addSubcommand(new EventCancelCommand());
+        addSubcommand(new EventListCommand());
         addSubcommand(new EventStageCommand());
         addSubcommand(new EventGridCommand());
-        addSubcommand(new EventSignCommand("sign", false));
-        addSubcommand(new EventSignCommand("reserve", true));
-        addSubcommand(new EventSignupsCommand());
         addSubcommand(new EventQuitCommand());
         addSubcommand(new EventGhostCommand("ghost", true));
         addSubcommand(new EventGhostCommand("unghost", false));
     }
 
-    public static class EventRunCommand extends Command {
-        public EventRunCommand() {
-            super("run");
+    /** /event instance <file> -> loads a new instance of an event without starting it */
+    public static class EventInstanceCommand extends Command {
+        public EventInstanceCommand() {
+            super("instance");
 
             setCondition(Permissions.require("icestom.event.run", false));
 
@@ -63,78 +64,190 @@ public class EventCommand extends Command {
 
             addSyntax((sender, context) -> {
                 String filename = context.get(fileArgument);
-
                 long compileStart = System.currentTimeMillis();
 
-                CompletableFuture.supplyAsync(() -> {
+                CompletableFuture.runAsync(() -> {
                     try {
-                        LuaEvent<EventParticipant> event = IceStom.getInstance().getEventManager().loadLuauEvent(filename);
+                        EventManager.EventInstance instance = IceStom.getInstance().getEventManager().createInstance(filename);
 
-                        if (event == null) {
-                            sender.sendMessage(Component.translatable("command.event.run.failed_to_find_event",
-                                    Argument.component("filename", Component.text(filename))
-                            ));
-                        }
+                        sender.sendMessage(Component.translatable("command.event.run.compiled_in",
+                                Argument.component("filename", Component.text(filename)),
+                                Argument.component("time", Component.text(System.currentTimeMillis() - compileStart))
+                        ));
 
-                        return event;
+                        String inputs = instance.event().getInputs().keySet().stream()
+                                .sorted()
+                                .collect(Collectors.joining(", "));
+
+                        sender.sendMessage(Component.translatable("command.event.instance.created",
+                                Argument.component("instance", idComponent(instance.id())),
+                                Argument.component("inputs", Component.text(inputs.isEmpty() ? "none" : inputs))
+                        ));
+                    } catch (NoSuchFileException e) {
+                        sender.sendMessage(Component.translatable("command.event.run.failed_to_find_event",
+                                Argument.component("filename", Component.text(filename))
+                        ));
                     } catch (LuauCompileException e) {
                         sender.sendMessage(Component.translatable("command.event.run.failed_to_compile_file",
                                 Argument.component("filename", Component.text(filename))
                         ));
                         log.error("Failed to compile {}", filename, e);
-                        return null;
                     } catch (Exception e) {
                         sender.sendMessage(Component.translatable("command.event.run.failed_to_load_file",
                                 Argument.component("filename", Component.text(filename))
                         ));
                         log.error("Failed to load {}", filename, e);
-                        return null;
                     }
-                }).thenAccept(event -> {
-                    if (event == null) return;
-
-                    sender.sendMessage(Component.translatable("command.event.run.compiled_in",
-                            Argument.component("filename", Component.text(filename)),
-                            Argument.component("time", Component.text(System.currentTimeMillis() - compileStart))
-                    ));
-
-                    List<Result<EventParticipant>> results = new ArrayList<>();
-
-                    List<Player> signedUp = IceStom.getInstance().getEventManager().getSignedUpPlayers(filename);
-                    Collection<Player> players = signedUp.isEmpty() ? IceStom.getInstance().getSpawnInstance().getPlayers() : signedUp;
-
-                    for (Player player : players) {
-                        if (player instanceof EventParticipant participant) {
-                            results.add(new Result<>(participant));
-                        }
-                    }
-
-                    event.begin(results).whenComplete((results1, throwable) -> {
-                        if (throwable instanceof IceStomEvent.EventCancelledException) return;
-
-                        if (throwable != null) {
-                            Throwable cause = throwable;
-
-                            throwable.printStackTrace();
-
-                            if (cause instanceof CompletionException && cause.getCause() != null) {
-                                cause = cause.getCause();
-                            }
-
-                            log.error(
-                                    "Event {} failed",
-                                    event.getClass().getName(),
-                                    cause
-                            );
-
-                            sender.sendMessage(
-                                    Component.translatable("command.event.run.exception")
-                            );
-                        }
-                    });
                 });
             }, fileArgument);
         }
+    }
+
+    /** /event input <event> <input> <value> -> sets an input on an instance which hasn't started */
+    public static class EventInputCommand extends Command {
+        public EventInputCommand() {
+            super("input");
+
+            setCondition(Permissions.require("icestom.event.run", false));
+
+            var eventArgument = ArgumentType.String("instance")
+                    .setSuggestionCallback(EventCommand::suggestActiveEvents);
+            var inputArgument = ArgumentType.Word("input");
+            var valueArgument = ArgumentType.StringArray("value");
+
+            addSyntax((sender, context) -> {
+                IceStomEvent<EventParticipant> event = getEvent(sender, context.get(eventArgument));
+                if (event == null) return;
+
+                String name = context.get(inputArgument);
+                String value = String.join(" ", context.get(valueArgument));
+
+                try {
+                    IceStom.getInstance().getEventManager().setInputs(event.getId(), Map.of(name, value));
+                } catch (IllegalArgumentException | IllegalStateException | NoSuchElementException e) {
+                    sender.sendMessage(Component.translatable("command.event.input.failed",
+                            Argument.component("reason", Component.text(e.getMessage()))
+                    ));
+                    return;
+                }
+
+                sender.sendMessage(Component.translatable("command.event.input.set",
+                        Argument.component("input", Component.text(name)),
+                        Argument.component("value", Component.text(value))
+                ));
+            }, eventArgument, inputArgument, valueArgument);
+        }
+    }
+
+    /** /event start <event> -> starts an instance with everyone at spawn */
+    public static class EventStartCommand extends Command {
+        public EventStartCommand() {
+            super("start");
+
+            setCondition(Permissions.require("icestom.event.run", false));
+
+            var eventArgument = ArgumentType.String("instance")
+                    .setSuggestionCallback(EventCommand::suggestActiveEvents);
+
+            addSyntax((sender, context) -> {
+                IceStomEvent<EventParticipant> event = getEvent(sender, context.get(eventArgument));
+                if (event == null) return;
+
+                //TODO: signup
+                List<EventParticipant> participants = new ArrayList<>();
+
+                for (Player player : IceStom.getInstance().getSpawnInstance().getPlayers()) {
+                    participants.add(new SoloParticipant(player));
+                }
+
+                CompletableFuture<EventStage.WorkSet> result;
+                try {
+                    result = IceStom.getInstance().getEventManager().startInstance(event.getId(), participants);
+                } catch (IllegalStateException | NoSuchElementException e) {
+                    sender.sendMessage(Component.translatable("command.event.start.failed",
+                            Argument.component("reason", Component.text(e.getMessage()))
+                    ));
+                    return;
+                }
+
+                sender.sendMessage(Component.translatable("command.event.start.started",
+                        Argument.component("instance", idComponent(event.getId()))
+                ));
+
+                result.whenComplete((ignored, throwable) -> {
+                    if (throwable == null) return;
+
+                    Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
+                            ? throwable.getCause()
+                            : throwable;
+
+                    if (cause instanceof IceStomEvent.EventCancelledException) return;
+
+                    log.error("Event {} failed", event.getId(), cause);
+                    sender.sendMessage(Component.translatable("command.event.run.exception"));
+                });
+            }, eventArgument);
+        }
+    }
+
+    /** /event cancel <event> */
+    public static class EventCancelCommand extends Command {
+        public EventCancelCommand() {
+            super("cancel");
+
+            setCondition(Permissions.require("icestom.event.run", false));
+
+            var eventArgument = ArgumentType.String("instance")
+                    .setSuggestionCallback(EventCommand::suggestActiveEvents);
+
+            addSyntax((sender, context) -> {
+                IceStomEvent<EventParticipant> event = getEvent(sender, context.get(eventArgument));
+                if (event == null) return;
+
+                IceStom.getInstance().getEventManager().cancelInstance(event.getId());
+
+                sender.sendMessage(Component.translatable("command.event.cancel.cancelled",
+                        Argument.component("instance", Component.text(event.getId().toString()))
+                ));
+            }, eventArgument);
+        }
+    }
+
+    /** /event list -> every instance, started or not */
+    public static class EventListCommand extends Command {
+        public EventListCommand() {
+            super("list");
+
+            setCondition(Permissions.require("icestom.event.run", false));
+
+            setDefaultExecutor((sender, _) -> {
+                List<IceStomEvent<EventParticipant>> events = IceStom.getInstance().getEventManager().getActiveEvents();
+
+                if (events.isEmpty()) {
+                    sender.sendMessage(Component.translatable("command.event.list.empty"));
+                    return;
+                }
+
+                for (IceStomEvent<EventParticipant> event : events) {
+                    sender.sendMessage(Component.translatable("command.event.list.entry",
+                            Argument.component("instance", idComponent(event.getId())),
+                            Argument.component("name", Component.text(displayName(event))),
+                            Argument.component("status", Component.text(
+                                    event instanceof LuaEvent<?> lua && !lua.isStarted() ? "not started" : "started"
+                            ))
+                    ));
+                }
+            });
+        }
+    }
+
+    private static Component idComponent(UUID id) {
+        return Component.text(id.toString())
+                .clickEvent(ClickEvent.copyToClipboard(id.toString()));
+    }
+
+    private static String displayName(IceStomEvent<EventParticipant> event) {
+        return event instanceof LuaEvent<?> lua ? lua.getDescription() : "unknown";
     }
 
     static void suggestDefinitions(CommandSender commandSender, CommandContext commandContext, Suggestion suggestion) {
@@ -143,12 +256,12 @@ public class EventCommand extends Command {
         int end = Math.min(start + suggestion.getLength(), rawInput.length());
         String input = rawInput.substring(start, end).toLowerCase();
 
-        IceStom.getInstance().getEventManager().getEventDefinitions()
+        FuzzyFinder.fzf(IceStom.getInstance().getEventManager().getEventDefinitions()
                 .stream()
                 .filter(event -> input.isBlank() || event.toLowerCase().startsWith(input))
-                .sorted(String.CASE_INSENSITIVE_ORDER)
-                .limit(20)
-                .forEach(track -> suggestion.addEntry(new SuggestionEntry(track)));
+                .sorted(String.CASE_INSENSITIVE_ORDER), input, 20).forEach(s -> {
+            suggestion.addEntry(new SuggestionEntry(s));
+        });
     }
 
     /**
@@ -166,7 +279,7 @@ public class EventCommand extends Command {
 
             setCondition(Permissions.require("icestom.event.stage", false));
 
-            eventArgument = ArgumentType.String("event")
+            eventArgument = ArgumentType.String("instance")
                     .setSuggestionCallback(EventCommand::suggestActiveEvents);
 
             stageArgument = ArgumentType.String("stage_name")
@@ -215,9 +328,9 @@ public class EventCommand extends Command {
                 }
 
                 Object currentState = stateful.getState();
-                String transitions = stateful.getStageChanges().stream()
+                String transitions = stateful.getTransitions().stream()
                         .filter(change -> change.before() == currentState)
-                        .map(Stateful.StateChange::name)
+                        .map(Stateful.Transition::name)
                         .collect(Collectors.joining(", "));
 
                 sender.sendMessage(Component.translatable("command.event.stage.info",
@@ -247,7 +360,7 @@ public class EventCommand extends Command {
                 String transitionName = context.get(transitionArgument);
                 Object currentState = stateful.getState();
 
-                Stateful.StateChange<?> matchingChange = stateful.getStageChanges().stream()
+                Stateful.Transition<?> matchingChange = stateful.getTransitions().stream()
                         .filter(change -> change.before() == currentState && change.name().equals(transitionName))
                         .findFirst()
                         .orElse(null);
@@ -260,7 +373,7 @@ public class EventCommand extends Command {
                     return;
                 }
 
-                matchingChange.run().run();
+                matchingChange.doTransition().run();
 
                 sender.sendMessage(Component.translatable("command.event.stage.transitioned",
                         Argument.component("stage", Component.text(stageName)),
@@ -280,10 +393,7 @@ public class EventCommand extends Command {
                 return;
             }
 
-            IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvents().stream()
-                    .filter(e -> e.getId().equals(uuid))
-                    .findFirst()
-                    .orElse(null);
+            IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvent(uuid);
 
             if (event == null) return;
 
@@ -300,7 +410,7 @@ public class EventCommand extends Command {
             String input = rawInput.substring(start, end).toLowerCase();
 
             Object currentState = stateful.getState();
-            stateful.getStageChanges().stream()
+            stateful.getTransitions().stream()
                     .filter(change -> change.before() == currentState)
                     .filter(change -> input.isBlank() || change.name().toLowerCase().startsWith(input))
                     .forEach(change -> suggestion.addEntry(new SuggestionEntry(
@@ -321,10 +431,7 @@ public class EventCommand extends Command {
             return null;
         }
 
-        IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvents().stream()
-                .filter(e -> e.getId().equals(uuid))
-                .findFirst()
-                .orElse(null);
+        IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvent(uuid);
 
         if (event == null) {
             sender.sendMessage(Component.translatable("command.event.state.not_found",
@@ -360,11 +467,14 @@ public class EventCommand extends Command {
                 .filter(event -> input.isBlank() || event.getId().toString().toLowerCase().startsWith(input))
                 .sorted((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.getId().toString(), b.getId().toString()))
                 .limit(20)
-                .forEach(event -> suggestion.addEntry(new SuggestionEntry(event.getId().toString())));
+                .forEach(event -> suggestion.addEntry(new SuggestionEntry(
+                        event.getId().toString(),
+                        Component.text(displayName(event))
+                )));
     }
 
     static void suggestLoadedStages(CommandSender sender, CommandContext context, Suggestion suggestion) {
-        String eventIdStr = context.get("event");
+        String eventIdStr = context.get("instance");
         UUID uuid;
         try {
             uuid = UUID.fromString(eventIdStr);
@@ -372,10 +482,7 @@ public class EventCommand extends Command {
             return;
         }
 
-        IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvents().stream()
-                .filter(e -> e.getId().equals(uuid))
-                .findFirst()
-                .orElse(null);
+        IceStomEvent<EventParticipant> event = IceStom.getInstance().getEventManager().getActiveEvent(uuid);
 
         if (event == null) return;
 
@@ -404,29 +511,19 @@ public class EventCommand extends Command {
 
             setCondition(Permissions.require("icestom.event.grid", false));
 
-            var eventArgument = ArgumentType.String("event")
+            var eventArgument = ArgumentType.String("instance")
                     .setSuggestionCallback(EventCommand::suggestActiveEvents);
             var stageArgument = ArgumentType.String("stage_name")
                     .setSuggestionCallback(EventCommand::suggestLoadedStages);
 
-            var percentArgument = ArgumentType.Integer("percent").between(1, 100).setDefaultValue(100);
-            var orderArgument = ArgumentType.Word("order").from(Seeding.TIME_TRIAL, Seeding.RANDOM);
             var playerArgument = ArgumentType.Word("player");
             var positionArgument = ArgumentType.Integer("position").min(1);
-
-            addSyntax((sender, context) -> editGrid(sender, context, "reversed",
-                    race -> race.reverseGrid(context.get(percentArgument))
-            ), eventArgument, stageArgument, ArgumentType.Literal("reverse"), percentArgument);
-
-            addSyntax((sender, context) -> editGrid(sender, context, "sorted",
-                    race -> race.sortGrid(context.get(orderArgument))
-            ), eventArgument, stageArgument, ArgumentType.Literal("sort"), orderArgument);
 
             addSyntax((sender, context) -> {
                 Player target = MinecraftServer.getConnectionManager().getOnlinePlayerByUsername(context.get(playerArgument));
 
                 editGrid(sender, context, "moved", race -> {
-                    EventParticipant participant = target == null ? null : race.getParticipants().getParticipantFromPlayer(target.getUuid());
+                    EventParticipant participant = target == null ? null : race.getWorkSet().getParticipantFromPlayer(target.getUuid());
 
                     return participant != null && race.moveOnGrid(participant.getUuid(), context.get(positionArgument));
                 });
@@ -434,7 +531,7 @@ public class EventCommand extends Command {
         }
 
         private static void editGrid(CommandSender sender, CommandContext context, String done, Predicate<RaceStage> edit) {
-            IceStomEvent<EventParticipant> event = getEvent(sender, context.get("event"));
+            IceStomEvent<EventParticipant> event = getEvent(sender, context.get("instance"));
             if (event == null) return;
 
             String stageName = context.get("stage_name");
@@ -453,151 +550,6 @@ public class EventCommand extends Command {
         }
     }
 
-    public static class EventSignCommand extends Command {
-        public EventSignCommand(String name, boolean reserve) {
-            super(name);
-
-            var definitionArgument = ArgumentType.String("definition")
-                    .setSuggestionCallback(EventCommand::suggestDefinitions);
-            var playerArgument = ArgumentType.Word("player");
-
-            addSyntax((sender, context) -> {
-                if (!(sender instanceof Player player)) {
-                    sender.sendMessage(Component.translatable("command.event.players_only"));
-                    return;
-                }
-
-                sign(sender, context.get(definitionArgument), player, reserve, false);
-            }, definitionArgument);
-
-            addSyntax((sender, context) -> {
-                if (!Permissions.has(sender, "icestom.event.sign_others", false)) {
-                    sender.sendMessage(Component.translatable("command.event.not_allowed"));
-                    return;
-                }
-
-                Player target = MinecraftServer.getConnectionManager().getOnlinePlayerByUsername(context.get(playerArgument));
-
-                if (target == null) {
-                    sender.sendMessage(Component.translatable("command.event.player_not_found",
-                            Argument.component("player", Component.text(context.get(playerArgument)))
-                    ));
-                    return;
-                }
-
-                sign(sender, context.get(definitionArgument), target, reserve, true);
-            }, definitionArgument, playerArgument);
-        }
-
-        private static void sign(CommandSender sender, String definition, Player player, boolean reserve, boolean forSomeoneElse) {
-            EventManager events = IceStom.getInstance().getEventManager();
-
-            if (!events.definitionExists(definition)) {
-                sender.sendMessage(Component.translatable("command.event.no_definition",
-                        Argument.component("definition", Component.text(definition))
-                ));
-                return;
-            }
-
-            boolean staff = Permissions.has(sender, "icestom.event.sign_others", false);
-
-            Signups.Outcome outcome = events.editSignups(definition, sheet -> reserve
-                    ? sheet.toggleReserve(player.getUuid(), forSomeoneElse)
-                    : sheet.toggleDriver(player.getUuid(), staff));
-
-            sender.sendMessage(Component.translatable("command.event.sign." + outcome.name().toLowerCase(Locale.ROOT),
-                    Argument.component("player", Component.text(player.getUsername())),
-                    Argument.component("definition", Component.text(definition))
-            ));
-        }
-    }
-
-    public static class EventSignupsCommand extends Command {
-
-        private record Listing(boolean open, List<UUID> drivers, List<UUID> reserves) {}
-
-        public EventSignupsCommand() {
-            super("signups");
-
-            setCondition(Permissions.require("icestom.event.signups", false));
-
-            var definitionArgument = ArgumentType.String("definition")
-                    .setSuggestionCallback(EventCommand::suggestDefinitions);
-            var actionArgument = ArgumentType.Word("action").from("open", "close", "clear");
-
-            addSyntax((sender, context) -> {
-                String definition = context.get(definitionArgument);
-                if (!exists(sender, definition)) return;
-
-                Listing listing = IceStom.getInstance().getEventManager().readSignups(all -> {
-                    Signups sheet = all.getOrDefault(definition, new Signups());
-                    return new Listing(sheet.isOpen(), sheet.getDrivers(), sheet.getReserves());
-                });
-
-                names(listing.drivers()).thenAcceptBoth(names(listing.reserves()), (driverNames, reserveNames) -> {
-                    sender.sendMessage(Component.translatable("command.event.signups.header",
-                            Argument.component("definition", Component.text(definition)),
-                            Argument.component("state", Component.translatable(
-                                    listing.open() ? "command.event.signups.state_open" : "command.event.signups.state_closed"))
-                    ));
-                    sender.sendMessage(Component.translatable("command.event.signups.drivers",
-                            Argument.component("count", Component.text(listing.drivers().size())),
-                            Argument.component("players", Component.text(driverNames))
-                    ));
-                    sender.sendMessage(Component.translatable("command.event.signups.reserves",
-                            Argument.component("count", Component.text(listing.reserves().size())),
-                            Argument.component("players", Component.text(reserveNames))
-                    ));
-                });
-            }, definitionArgument);
-
-            addSyntax((sender, context) -> {
-                if (!Permissions.has(sender, "icestom.event.signups", false)) {
-                    sender.sendMessage(Component.translatable("command.event.not_allowed"));
-                    return;
-                }
-
-                String definition = context.get(definitionArgument);
-                if (!exists(sender, definition)) return;
-
-                String action = context.get(actionArgument);
-
-                IceStom.getInstance().getEventManager().editSignups(definition, sheet -> {
-                    switch (action) {
-                        case "open" -> sheet.setOpen(true);
-                        case "close" -> sheet.setOpen(false);
-                        default -> sheet.clear();
-                    }
-                    return null;
-                });
-
-                sender.sendMessage(Component.translatable("command.event.signups." + action,
-                        Argument.component("definition", Component.text(definition))
-                ));
-            }, definitionArgument, actionArgument);
-        }
-
-        private static boolean exists(CommandSender sender, String definition) {
-            if (IceStom.getInstance().getEventManager().definitionExists(definition)) return true;
-
-            sender.sendMessage(Component.translatable("command.event.no_definition",
-                    Argument.component("definition", Component.text(definition))
-            ));
-            return false;
-        }
-
-        private static CompletableFuture<String> names(List<UUID> players) {
-            if (players.isEmpty()) return CompletableFuture.completedFuture("-");
-
-            List<CompletableFuture<String>> names = players.stream()
-                    .map(uuid -> UsernameCache.getUsername(uuid).thenApply(name -> name == null ? uuid.toString() : name))
-                    .toList();
-
-            return CompletableFuture.allOf(names.toArray(CompletableFuture[]::new))
-                    .thenApply(_ -> names.stream().map(CompletableFuture::join).collect(Collectors.joining(", ")));
-        }
-    }
-
     public static class EventGhostCommand extends Command {
         public EventGhostCommand(String name, boolean ghost) {
             super(name);
@@ -611,7 +563,7 @@ public class EventCommand extends Command {
                 Player target = MinecraftServer.getConnectionManager().getOnlinePlayerByUsername(playerName);
 
                 EventParticipant participant = target != null && target.getInstance() instanceof RaceStage race
-                        ? race.getParticipants().getParticipantFromActivePlayer(target)
+                        ? race.getWorkSet().getParticipantFromActivePlayer(target)
                         : null;
 
                 if (participant == null) {

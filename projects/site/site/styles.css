@@ -159,6 +159,8 @@ h1, h2, h3 {
     align-items: start;
 }
 
+.pane-build { grid-template-columns: minmax(0, 1fr); }
+
 @media (max-width: 900px) {
     .pane { grid-template-columns: minmax(0, 1fr); gap: 40px; }
     .topbar { flex-wrap: wrap; gap: 12px; }
@@ -411,6 +413,82 @@ h1, h2, h3 {
     white-space: pre;
     max-height: 72vh;
 }
+
+.source-preview {
+    margin-top: 24px;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+}
+
+.source-preview summary {
+    color: var(--dim);
+    cursor: pointer;
+}
+
+.source-preview[open] summary { color: var(--fg); }
+
+.split-box {
+    margin-top: 14px;
+    padding: 12px;
+    border: 1px solid var(--line);
+}
+
+.split-options { margin-top: 12px; }
+
+.stage-actions-dropdown { position: relative; }
+
+.stage-actions-dropdown > summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.stage-actions-dropdown > summary::-webkit-details-marker { display: none; }
+
+.stage-actions-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(340px, calc(100vw - 48px));
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+}
+
+.stage-heat-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    cursor: pointer;
+}
+
+.stage-heat-option input { margin: 4px 0 0; }
+
+.stage-action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+
+.number-option {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.split-bucket {
+    display: flex;
+    align-items: end;
+    gap: 12px;
+    margin: 10px 0;
+}
+
+.split-bucket .field { flex: 1; }
 
 .modal {
     position: fixed;

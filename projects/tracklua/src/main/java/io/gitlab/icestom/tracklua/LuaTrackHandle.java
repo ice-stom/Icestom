@@ -6,12 +6,12 @@ import io.gitlab.icestom.stomtrack.type.Location;
 import java.util.List;
 import java.util.UUID;
 
-public interface TrackLuaHandle {
+public interface LuaTrackHandle {
     void teleportPlayer(UUID player, Location location);
 
     List<UUID> getPlayers();
 
-    WorldLuaHandle getWorld();
+    LuaWorld getWorld();
 
     void subscribeTrigger(String tag);
     void subscribeRegion(String tag);

@@ -60,7 +60,7 @@
             </div>
         </section>
 
-        <section id="pane-build" class="pane" role="tabpanel" hidden>
+        <section id="pane-build" class="pane pane-build" role="tabpanel" hidden>
             <div class="column">
                 <div class="column-head">
                     <h2>Event</h2>
@@ -89,14 +89,12 @@
                     <button id="build-reset" class="button">Start over</button>
                     <span id="build-message" class="message"></span>
                 </div>
-            </div>
 
-            <div class="column">
-                <div class="column-head">
-                    <h2>Generated Luau</h2>
-                    <p class="column-sub">This is the file the server will run. Saving overwrites it.</p>
-                </div>
-                <pre id="build-preview" class="code">Nothing saved yet.</pre>
+                <details id="build-source" class="source-preview">
+                    <summary>Generated Luau</summary>
+                    <p class="column-sub">This is the server-generated file that will run.</p>
+                    <pre id="build-preview" class="code">Nothing saved yet.</pre>
+                </details>
             </div>
         </section>
     </main>

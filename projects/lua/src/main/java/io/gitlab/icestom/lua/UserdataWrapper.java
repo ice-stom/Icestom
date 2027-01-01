@@ -6,6 +6,7 @@ import net.hollowcube.luau.LuaType;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -96,6 +97,12 @@ public class UserdataWrapper<T> implements LuaCodec<T> {
     }
 
     private LuaFunc wrap(Method method, String name) {
+        if (isTupleAnnotated(method)) {
+            Class<?> type = method.getReturnType();
+            if (type != LuaTuple.class && !List.class.isAssignableFrom(type)) {
+                throw new IllegalStateException("@LuaTupleReturn requires a LuaTuple or List return type: " + method);
+            }
+        }
         return isRaw(method)
                 ? LuaFunc.wrap(state -> invokeRaw(method, state), name)
                 : LuaFunc.wrap(state -> invokeMarshalled(method, state), name);
@@ -124,7 +131,9 @@ public class UserdataWrapper<T> implements LuaCodec<T> {
         Type[] paramTypes = method.getGenericParameterTypes();
         Object[] args = new Object[paramTypes.length];
         for (int i = 0; i < paramTypes.length; i++) {
-            args[i] = readArg(state, paramTypes[i], i + 2);
+            args[i] = method.isVarArgs() && i == paramTypes.length - 1
+                    ? readVarArgs(state, method.getParameterTypes()[i], i + 2)
+                    : readArg(state, paramTypes[i], i + 2);
         }
 
         Object result;
@@ -136,8 +145,63 @@ public class UserdataWrapper<T> implements LuaCodec<T> {
             throw new RuntimeException(e);
         }
 
+        if (result instanceof LuaTuple tuple) {
+            return pushTuple(state, tuple.values());
+        }
+        if (result != null && isTupleAnnotated(method)) {
+            return pushTuple(state, (List<?>) result);
+        }
+
         return pushResult(state, method.getGenericReturnType(), result);
     }
+
+    private static boolean isTupleAnnotated(Method method) {
+        return method.getAnnotatedReturnType().isAnnotationPresent(LuaTupleReturn.class);
+    }
+
+    private static int pushTuple(LuaState state, List<?> values) {
+        for (Object value : values) {
+            pushDynamic(state, value);
+        }
+        return values.size();
+    }
+
+    private static void pushDynamic(LuaState state, @Nullable Object value) {
+        if (value == null) {
+            state.pushNil();
+            return;
+        }
+        if (value instanceof LuaTuple.TypedList<?> typedList) {
+            List<?> list = typedList.values();
+            LuaCodec<Object> codec = LuaCodecs.forClass(typedList.elementType());
+            state.createTable(list.size(), 0);
+            for (int i = 0; i < list.size(); i++) {
+                codec.push(state, list.get(i));
+                state.rawSetI(-2, i + 1);
+            }
+            return;
+        }
+        if (value instanceof List<?> list) {
+            state.createTable(list.size(), 0);
+            for (int i = 0; i < list.size(); i++) {
+                pushDynamic(state, list.get(i));
+                state.rawSetI(-2, i + 1);
+            }
+            return;
+        }
+        if (value instanceof Map<?, ?> map) {
+            state.createTable(0, map.size());
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                pushDynamic(state, entry.getKey());
+                pushDynamic(state, entry.getValue());
+                state.setTable(-3);
+            }
+            return;
+        }
+        LuaCodec<Object> codec = LuaCodecs.forClass(erasedClass(value.getClass())); // or your existing cast
+        codec.push(state, value);
+    }
+
 
     private static RuntimeException unwrap(InvocationTargetException e) {
         Throwable cause = e.getCause();
@@ -164,6 +228,20 @@ public class UserdataWrapper<T> implements LuaCodec<T> {
             return list;
         }
 
+        if (type instanceof Class<?> raw && raw.isArray()) {
+            Class<?> element = raw.getComponentType();
+            LuaCodec<Object> codec = LuaCodecs.forClass(element);
+
+            int n = state.len(index);
+            Object array = Array.newInstance(element, n);
+            for (int i = 0; i < n; i++) {
+                state.rawGetI(index, i + 1);
+                Array.set(array, i, codec.read(state, -1));
+                state.pop(1);
+            }
+            return array;
+        }
+
         Class<?> raw = rawClass(type);
         if (raw == LuaState.class) {
             throw new IllegalStateException(
@@ -171,6 +249,18 @@ public class UserdataWrapper<T> implements LuaCodec<T> {
                             + "this method's return type isn't int, so it fell into marshalled mode instead");
         }
         return LuaCodecs.forClass(raw).read(state, index);
+    }
+
+    private static Object readVarArgs(LuaState state, Class<?> arrayType, int firstIndex) {
+        Class<?> element = arrayType.getComponentType();
+        LuaCodec<Object> codec = LuaCodecs.forClass(element);
+
+        int n = Math.max(0, state.top() - firstIndex + 1);
+        Object array = Array.newInstance(element, n);
+        for (int i = 0; i < n; i++) {
+            Array.set(array, i, codec.read(state, firstIndex + i));
+        }
+        return array;
     }
 
     private static int pushResult(LuaState state, Type type, Object value) {

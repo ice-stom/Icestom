@@ -1,5 +1,6 @@
-package io.gitlab.icestom.icestom.event.event;
+package io.gitlab.icestom.icestom.event;
 
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.entity.Player;
 
@@ -13,4 +14,6 @@ public interface EventParticipant {
 
     Player getCurrentPlayer();
     List<UUID> getPlayers();
+
+    void recordStat(Key key, Object value);
 }

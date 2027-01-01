@@ -23,7 +23,7 @@ public final class LuaSandbox implements AutoCloseable {
     public LuaSandbox(long memoryLimitBytes, Duration scriptTime) {
         memory = new LuaMemory(memoryLimitBytes);
         remainingNanos = scriptTime.toNanos();
-        vm = LuaState.newState(LuaAlloc.allocate(memory::apply, arena));
+        vm = LuaState.newState(LuaAlloc.allocate(memory, arena));
 
         vm.callbacks().preempt(LuaCallbacks.Preempt.allocate((state, gc) -> {
             if (gc >= 0 || !memory.enforcing) return false;

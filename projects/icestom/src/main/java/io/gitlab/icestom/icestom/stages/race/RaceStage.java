@@ -4,10 +4,10 @@ import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
 import io.gitlab.icestom.icestom.event.*;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
-import io.gitlab.icestom.icestom.event.Result;
-import io.gitlab.icestom.icestom.event.ParticipantStore;
+import io.gitlab.icestom.icestom.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.ActiveWorkSet;
 import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
+import io.gitlab.icestom.icestom.event.state.Stateful;
 import io.gitlab.icestom.icestom.instance.BoatedTrackInstance;
 import io.gitlab.icestom.icestom.ordering.ForwardOrdering;
 import io.gitlab.icestom.icestom.ordering.TowerHolder;
@@ -18,10 +18,8 @@ import io.gitlab.icestom.icestom.timetrial.lap.TimedLap;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLapResult;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLapResultSource;
 import io.gitlab.icestom.icestom.track.PlayerMovement;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.TrackEventStage;
 import io.gitlab.icestom.icestom.track.colliders.CrossCollider;
-import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import io.gitlab.icestom.icestom.ui.TickCountdown;
 import io.gitlab.icestom.icestom.ui.event.GenericErrorMessageEvent;
 import io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager;
@@ -35,7 +33,6 @@ import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerInputEvent;
-import net.minestom.server.event.player.PlayerUseItemEvent;
 import net.minestom.server.instance.Instance;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -45,11 +42,11 @@ import java.util.concurrent.CompletableFuture;
 
 import static io.gitlab.icestom.icestom.ui.interfaces.InterfaceManager.getHolder;
 
-public class RaceStage extends BoatedTrackInstance implements TrackEventStage, TowerHolder<RaceStage.RaceParticipant>, ParticipantStoreHolder, Stateful<RaceStage.RaceState>, Quittable {
+public class RaceStage extends BoatedTrackInstance implements TrackEventStage, TowerHolder<RaceStage.RaceParticipant>, WorkSetHolder, Stateful<RaceStage.RaceState>, Quittable {
 
     private final InterfaceManager.InterfaceHolder interfaceHolder;
 
-    private final ParticipantStore participants = new ParticipantStore();
+    private final ActiveWorkSet workSet = new ActiveWorkSet();
     private final List<EventParticipant> startOrder = new ArrayList<>();
 
     private final Map<UUID, RaceParticipant> racers = new HashMap<>();
@@ -71,7 +68,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     private RaceState raceState = RaceState.GRID;
 
-    private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
+    private final CompletableFuture<WorkSet> future = new CompletableFuture<>();
 
     private final String name;
 
@@ -85,14 +82,8 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         this.collisions = collisions;
         this.ghostingDelta = ghostingDelta;
 
-        eventNode().addListener(PlayerUseItemEvent.class, event -> {
-            if (event.getItemStack() == RESET_ITEM) resetToLastCheckpoint(event.getPlayer());
-        });
-
         eventNode().addListener(ItemDropEvent.class, event -> {
             event.setCancelled(true);
-
-            if (event.getItemStack() == RESET_ITEM) resetToLastCheckpoint(event.getPlayer());
         });
 
         eventNode().addListener(PlayerInputEvent.class, event -> {
@@ -102,7 +93,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
             if (!(player.getVehicle() instanceof Boat)) return;
 
-            @Nullable EventParticipant participation = participants.getParticipantFromActivePlayer(player);
+            @Nullable EventParticipant participation = workSet.getParticipantFromActivePlayer(player);
 
             if (participation != null) {
                 RaceParticipant raceParticipant = racers.get(participation.getUuid());
@@ -174,7 +165,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
             if (isBeforeTeleport(movement)) continue;
 
-            EventParticipant participant = getParticipants().getParticipantFromPlayer(player);
+            EventParticipant participant = getWorkSet().getParticipantFromPlayer(player);
 
             if (participant == null) continue;
             if (!participant.getCurrentPlayer().getUuid().equals(player)) continue;
@@ -376,7 +367,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     public void tick(long time) {
         super.tick(time);
 
-        for (EventParticipant participant : participants.getParticipants()) {
+        for (EventParticipant participant : workSet.participants()) {
             RaceParticipant raceParticipant = racers.get(participant.getUuid());
 
             if (!raceParticipant.isFinished()) {
@@ -397,11 +388,17 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         startingCountdown.start(10 * 20);
     }
 
+    private void skipCountdown() {
+        if (raceState != RaceState.COUNTDOWN) return;
+        startingCountdown.cancel();
+        startRace();
+    }
+
     private void startRace() {
         if (raceState != RaceState.COUNTDOWN) return;
         raceState = RaceState.RACE;
 
-        participants.getActivelyParticipatingPlayers().forEach(RaceStage::releaseFromGrid);
+        workSet.getActivelyParticipatingPlayers().forEach(RaceStage::releaseFromGrid);
     }
 
     private static void releaseFromGrid(Player player) {
@@ -421,31 +418,39 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         if (raceState != RaceState.CHEQUERED_FLAG) return;
         raceState = RaceState.END;
 
-        List<Result<EventParticipant>> results = new ArrayList<>();
+        List<EventParticipant> results = new ArrayList<>();
 
         for (ForwardOrdering<RaceParticipant>.Entry entry : tower) {
             RaceParticipant racer = entry.getItem();
 
-            EventParticipant participant = participants.getParticipantFromId(getParticipantId(
+            EventParticipant participant = workSet.getParticipantFromId(getParticipantId(
                     racer
             ));
 
-            Result<EventParticipant> result = new Result<>(participant);
-
             // TODO: figure out how i'm gonna put tables n shit in here for splits / lap times
 
-            result.set(Key.key(IceStom.NAMESPACE, "completed_laps"), racer.getCompletedLaps());
-            result.set(Key.key(IceStom.NAMESPACE, "completed_pits"), racer.getCompletedPitCount());
+            participant.recordStat(Key.key(IceStom.NAMESPACE, "completed_laps"), racer.getCompletedLaps());
+            participant.recordStat(Key.key(IceStom.NAMESPACE, "completed_pits"), racer.getCompletedPitCount());
 
-            results.add(result);
+            results.add(participant);
         }
 
-        future.complete(results);
+        future.complete(new WorkSet(
+                results,
+                workSet.spectators(),
+                workSet.props()
+        ));
+    }
+
+    private void skipChequeredFlag() {
+        if (raceState != RaceState.CHEQUERED_FLAG) return;
+        chequeredFlag.cancel();
+        endRace();
     }
 
     @Override
-    public ParticipantStore getParticipants() {
-        return participants;
+    public ActiveWorkSet getWorkSet() {
+        return workSet;
     }
 
     public UUID getParticipantId(RaceParticipant raceParticipant) {
@@ -458,14 +463,12 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     @Override
-    public CompletableFuture<List<Result<EventParticipant>>> begin(List<Result<EventParticipant>> results) {
+    public CompletableFuture<WorkSet> begin(WorkSet workSet) {
 
-        for (Result<EventParticipant> result : results) {
-            EventParticipant participant = result.getParticipant();
+        for (EventParticipant participant : workSet.participants()) {
+            this.workSet.addParticipant(participant);
 
-            participants.addParticipant(participant);
-
-            // TODO: UNFUCK, shouldn't really hardcode the name
+            // TODO: UNFUCK, shouldn't really hardcode the name as this will annoy anyone trying to do IEC
             RaceParticipant racer = racers.computeIfAbsent(participant.getUuid(), _ -> new RaceParticipant(participant.getCurrentPlayer().getName()));
             racersLookup.put(racer, participant.getUuid());
 
@@ -476,14 +479,14 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         MinecraftServer.getInstanceManager()
                 .registerSharedInstance(this);
 
-        TrackEventStage.super.teleportAllParticipants(results);
+        teleportParticipants(workSet);
 
         return future;
     }
 
     @Override
     protected boolean shouldTrackPlayer(Player player) {
-        return (raceState == RaceState.RACE || raceState == RaceState.CHEQUERED_FLAG) && participants.isPlayerActivelyParticipating(player);
+        return (raceState == RaceState.RACE || raceState == RaceState.CHEQUERED_FLAG) && workSet.isPlayerActivelyParticipating(player);
     }
 
     public @Nullable Pos getGridLocation(@NotNull EventParticipant participation) {
@@ -502,7 +505,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     public boolean gridPlayer(Player player) {
-        EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+        EventParticipant participant = workSet.getParticipantFromActivePlayer(player);
 
         Pos grid_location = getGridLocation(participant);
 
@@ -524,7 +527,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     public boolean moveOnGrid(UUID participant, int position) {
-        EventParticipant moving = participants.getParticipantFromId(participant);
+        EventParticipant moving = workSet.getParticipantFromId(participant);
 
         if (moving == null || position < 1 || position > startOrder.size()) return false;
 
@@ -533,15 +536,6 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         order.add(position - 1, moving);
 
         return setStartOrder(order);
-    }
-
-    public boolean reverseGrid(int percent) {
-        return setStartOrder(Seeding.reverse(startOrder, percent));
-    }
-
-    /** @param mode one of the {@link Seeding} modes */
-    public boolean sortGrid(String mode) {
-        return setStartOrder(Seeding.seed(startOrder, EventParticipant::getUuid, mode, track.getId()));
     }
 
     private boolean setStartOrder(List<EventParticipant> order) {
@@ -562,7 +556,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
             towerEntryCache.put(racer, tower.add(racer));
         }
 
-        for (Player player : participants.getActivelyParticipatingPlayers()) {
+        for (Player player : workSet.getActivelyParticipatingPlayers()) {
             if (player.getInstance() == this) gridPlayer(player);
         }
 
@@ -570,7 +564,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     public boolean setGhosted(UUID participant, boolean ghost) {
-        if (participants.getParticipantFromId(participant) == null) return false;
+        if (workSet.getParticipantFromId(participant) == null) return false;
 
         if (ghost) ghosted.add(participant);
         else ghosted.remove(participant);
@@ -615,7 +609,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     private boolean canSee(Player viewer, Entity entity) {
-        @Nullable EventParticipant looking = participants.getParticipantFromActivePlayer(viewer);
+        @Nullable EventParticipant looking = workSet.getParticipantFromActivePlayer(viewer);
 
         if (looking == null) return true;
 
@@ -628,7 +622,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
         if (other == null || other == viewer) return true;
 
-        @Nullable EventParticipant seen = participants.getParticipantFromActivePlayer(other);
+        @Nullable EventParticipant seen = workSet.getParticipantFromActivePlayer(other);
 
         if (seen == null) return true;
         if (ghosted.contains(seen.getUuid())) return false;
@@ -638,7 +632,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     @Override
     public boolean quit(Player player) {
-        EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+        EventParticipant participant = workSet.getParticipantFromActivePlayer(player);
 
         if (participant == null) return false;
 
@@ -646,7 +640,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         ghosted.remove(participant.getUuid());
 
         tower.remove(towerEntryCache.remove(getRacer(participant.getUuid())));
-        participants.removeParticipant(participant);
+        workSet.removeParticipant(participant);
 
         if (startOrder.remove(participant) && raceState == RaceState.GRID) regrid();
 
@@ -678,7 +672,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     @Override
     public Pos spawnLocation(Player player) {
         if (raceState == RaceState.GRID) {
-            EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+            EventParticipant participant = workSet.getParticipantFromActivePlayer(player);
             Pos grid_location = getGridLocation(participant);
 
             if (grid_location != null) {
@@ -693,7 +687,7 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     public boolean resetToLastCheckpoint(Player player) {
         if (raceState != RaceState.RACE && raceState != RaceState.CHEQUERED_FLAG) return false;
 
-        @Nullable EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+        @Nullable EventParticipant participant = workSet.getParticipantFromActivePlayer(player);
         if (participant == null) return false;
 
         RaceParticipant racer = getRacer(participant.getUuid());
@@ -710,13 +704,11 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
 
     @Override
     public void resetPlayer(Player player) {
-        EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+        EventParticipant participant = workSet.getParticipantFromActivePlayer(player);
 
         player.getInventory().clear();
 
         if (raceState == RaceState.GRID && participant != null) {
-            player.getInventory().setItemStack(0, RESET_ITEM);
-
             if (!gridPlayer(player)) {
                 MinecraftServer.getGlobalEventHandler()
                         .call(new GenericErrorMessageEvent(player, Component.translatable("message.race.error.failed_to_grid")));
@@ -759,10 +751,17 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
     }
 
     @Override
-    public List<StateChange<RaceState>> getStageChanges() {
+    public RaceState getEndState() {
+        return RaceState.END;
+    }
+
+    @Override
+    public List<Transition<RaceState>> getTransitions() {
         return List.of(
-                new StateChange<>("StartCountdown", RaceState.GRID, RaceState.COUNTDOWN, this::startCountdown),
-                new StateChange<>("FinishRace", RaceState.RACE, RaceState.CHEQUERED_FLAG, this::finishRace)
+                new Transition<>("StartCountdown", RaceState.GRID, RaceState.COUNTDOWN, this::startCountdown, null),
+                new Transition<>("SkipCountdown", RaceState.COUNTDOWN, RaceState.RACE, this::skipCountdown, null),
+                new Transition<>("FinishRace", RaceState.RACE, RaceState.CHEQUERED_FLAG, this::finishRace, null),
+                new Transition<>("SkipChequeredFlag", RaceState.CHEQUERED_FLAG, RaceState.END, this::skipChequeredFlag, null)
         );
     }
 
@@ -887,8 +886,8 @@ public class RaceStage extends BoatedTrackInstance implements TrackEventStage, T
         public boolean betterThan(RaceParticipant other) {
 
             if (raceState == RaceState.GRID || raceState == RaceState.COUNTDOWN) {
-                int this_start = startOrder.indexOf(participants.getParticipantFromId(getParticipantId(this)));
-                int other_start = startOrder.indexOf(participants.getParticipantFromId(getParticipantId(other)));
+                int this_start = startOrder.indexOf(workSet.getParticipantFromId(getParticipantId(this)));
+                int other_start = startOrder.indexOf(workSet.getParticipantFromId(getParticipantId(other)));
 
                 if (this_start == -1) return false;
 

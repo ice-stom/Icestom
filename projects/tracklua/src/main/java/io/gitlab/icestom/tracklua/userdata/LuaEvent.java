@@ -5,7 +5,7 @@ import io.gitlab.icestom.lua.LuaMethod;
 
 import java.util.UUID;
 
-public sealed interface LuaEventProxy permits LuaEventProxy.CheckpointEventProxy, LuaEventProxy.TickEventProxy, LuaEventProxy.TriggerCross {
+public sealed interface LuaEvent permits LuaEvent.Checkpoint, LuaEvent.Tick, LuaEvent.TriggerCross {
 
     @LuaMethod("event")
     String event();
@@ -16,7 +16,7 @@ public sealed interface LuaEventProxy permits LuaEventProxy.CheckpointEventProxy
         return this.event() + "[" + this.toString().split("\\[")[1];
     }
 
-    record TickEventProxy(long tick) implements LuaEventProxy {
+    record Tick(long tick) implements LuaEvent {
         @Override
         public String event() {
             return "icestom:tick";
@@ -29,7 +29,7 @@ public sealed interface LuaEventProxy permits LuaEventProxy.CheckpointEventProxy
         }
     }
 
-    record TriggerCross(UUID player, String tag) implements LuaEventProxy {
+    record TriggerCross(UUID player, String tag) implements LuaEvent {
         @Override
         public String event() {
             return "icestom:trigger";
@@ -48,7 +48,7 @@ public sealed interface LuaEventProxy permits LuaEventProxy.CheckpointEventProxy
         }
     }
 
-    record CheckpointEventProxy(UUID player, int index) implements LuaEventProxy {
+    record Checkpoint(UUID player, int index) implements LuaEvent {
         @Override
         public String event() {
             return "icestom:checkpoint";

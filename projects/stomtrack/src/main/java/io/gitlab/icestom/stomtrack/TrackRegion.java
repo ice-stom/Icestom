@@ -14,7 +14,26 @@ import java.util.List;
         @JsonSubTypes.Type(value = TrackRegion.PolyRegion.class, name = "poly"),
 })
 public interface TrackRegion {
-    record CuboidRegion(Vec3 min, Vec3 max) implements TrackRegion {}
-    record InvertedCuboidRegion(Vec3 min, Vec3 max) implements TrackRegion {}
-    record PolyRegion(List<Vec2> vec2s, double yMin, double yMax) implements TrackRegion {}
+    TrackRegion clone();
+
+    record CuboidRegion(Vec3 min, Vec3 max) implements TrackRegion {
+        @Override
+        public TrackRegion clone() {
+            return new CuboidRegion(min, max);
+        }
+    }
+
+    record InvertedCuboidRegion(Vec3 min, Vec3 max) implements TrackRegion {
+        @Override
+        public TrackRegion clone() {
+            return new CuboidRegion(min, max);
+        }
+    }
+
+    record PolyRegion(List<Vec2> vec2s, double yMin, double yMax) implements TrackRegion {
+        @Override
+        public TrackRegion clone() {
+            return new PolyRegion(vec2s, yMin, yMax);
+        }
+    }
 }

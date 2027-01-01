@@ -32,18 +32,18 @@ public class TrackLua implements Closeable {
 
     private static final UserdataWrapper<TrackProxy> trackUserdataWrapper = new UserdataWrapper<>(erasedClass(TrackProxy.class));
     private static final UserdataWrapper<TrackDataProxy> trackDataUserdataWrapper = new UserdataWrapper<>(erasedClass(TrackDataProxy.class));
-    private static final UserdataWrapper<LocationProxy> locationUserDataWrapper = new UserdataWrapper<>(erasedClass(LocationProxy.class));
+    private static final UserdataWrapper<LocationWrapper> locationUserDataWrapper = new UserdataWrapper<>(erasedClass(LocationWrapper.class));
     private static final UserdataWrapper<WorldProxy> worldUserDataWrapper = new UserdataWrapper<>(erasedClass(WorldProxy.class));
-    private static final SealedUserdataCodec<LuaEventProxy> luaEventUserDataWrapper = SealedUserdataCodec.of(LuaEventProxy.class);
+    private static final SealedUserdataCodec<LuaEvent> luaEventUserDataWrapper = SealedUserdataCodec.of(LuaEvent.class);
 
     private final LuaSandbox sandbox = new LuaSandbox(MEMORY_LIMIT_BYTES, TIMEOUT);
     private LuaState thread;
 
     private volatile boolean finished;
 
-    private final BatchQueue<LuaEventProxy> eventQueue = new BatchQueue<>();
+    private final BatchQueue<LuaEvent> eventQueue = new BatchQueue<>();
 
-    public TrackLua(TrackLuaHandle handle) throws IOException {
+    public TrackLua(LuaTrackHandle handle) throws IOException {
         try {
             init(handle);
         } catch (Throwable t) {
@@ -52,7 +52,7 @@ public class TrackLua implements Closeable {
         }
     }
 
-    private void init(TrackLuaHandle handle) throws IOException {
+    private void init(LuaTrackHandle handle) throws IOException {
         String trackId = handle.getTrackFile().getId();
         LuaState vm = sandbox.state();
 
@@ -111,7 +111,7 @@ public class TrackLua implements Closeable {
     }
 
     public boolean bump() {
-        for (LuaEventProxy event : eventQueue.drain()) {
+        for (LuaEvent event : eventQueue.drain()) {
             if (resume(event)) return true;
         }
 
@@ -122,12 +122,12 @@ public class TrackLua implements Closeable {
         return finished;
     }
 
-    public void queueEvent(@NotNull LuaEventProxy event) {
+    public void queueEvent(@NotNull LuaEvent event) {
         if (finished) return;
         eventQueue.add(event);
     }
 
-    private synchronized boolean resume(@Nullable LuaEventProxy event) {
+    private synchronized boolean resume(@Nullable LuaEvent event) {
         if (finished) return true;
 
         if (sandbox.isRunning()) {
@@ -145,7 +145,7 @@ public class TrackLua implements Closeable {
         return finished;
     }
 
-    private boolean step(@Nullable LuaEventProxy event) {
+    private boolean step(@Nullable LuaEvent event) {
         if (event == null) {
             thread.pushNil();
         } else {

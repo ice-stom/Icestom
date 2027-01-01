@@ -2,7 +2,7 @@ package io.gitlab.icestom.icestom.ui.interfaces;
 
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.IceStomPlayer;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.EventParticipant;
 import io.gitlab.icestom.icestom.ordering.ForwardOrdering;
 import io.gitlab.icestom.icestom.ordering.Tower;
 import io.gitlab.icestom.icestom.ordering.TowerHolder;
@@ -506,7 +506,7 @@ public class VanillaInterface implements InterfaceProvider {
 
         @Override
         protected RaceStage.@Nullable RaceParticipant getFocus(Player viewer) {
-            @Nullable EventParticipant participant = getHolder().getParticipants().getParticipantFromActivePlayer(viewer);
+            @Nullable EventParticipant participant = getHolder().getWorkSet().getParticipantFromActivePlayer(viewer);
 
             return participant == null ? null : getHolder().getRacer(participant.getUuid());
         }

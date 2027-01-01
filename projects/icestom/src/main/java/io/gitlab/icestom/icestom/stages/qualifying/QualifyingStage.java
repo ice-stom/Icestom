@@ -3,12 +3,11 @@ package io.gitlab.icestom.icestom.stages.qualifying;
 import io.gitlab.icestom.icestom.IceStom;
 import io.gitlab.icestom.icestom.entity.Boat;
 import io.gitlab.icestom.icestom.entity.GridBoatHolder;
-import io.gitlab.icestom.icestom.event.ParticipantStoreHolder;
+import io.gitlab.icestom.icestom.event.WorkSetHolder;
 import io.gitlab.icestom.icestom.event.Quittable;
-import io.gitlab.icestom.icestom.event.Stateful;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
-import io.gitlab.icestom.icestom.event.Result;
-import io.gitlab.icestom.icestom.event.ParticipantStore;
+import io.gitlab.icestom.icestom.event.state.Stateful;
+import io.gitlab.icestom.icestom.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.ActiveWorkSet;
 import io.gitlab.icestom.icestom.event.stage.InvalidStageArgumentsException;
 import io.gitlab.icestom.icestom.ordering.ForwardOrdering;
 import io.gitlab.icestom.icestom.ordering.TowerHolder;
@@ -16,9 +15,7 @@ import io.gitlab.icestom.icestom.timetrial.TimeTrialingInstance;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLap;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLapResult;
 import io.gitlab.icestom.icestom.timetrial.lap.TimedLapResultSource;
-import io.gitlab.icestom.icestom.track.Track;
 import io.gitlab.icestom.icestom.track.TrackEventStage;
-import io.gitlab.icestom.icestom.track.library.TrackLibrary;
 import io.gitlab.icestom.icestom.ui.TickCountdown;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -30,13 +27,13 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-public class QualifyingStage extends TimeTrialingInstance implements TrackEventStage, TowerHolder<QualifyingStage.Qualifier>, ParticipantStoreHolder, Stateful<QualifyingStage.QualifyingState>, Quittable {
+public class QualifyingStage extends TimeTrialingInstance implements TrackEventStage, TowerHolder<QualifyingStage.Qualifier>, WorkSetHolder, Stateful<QualifyingStage.QualifyingState>, Quittable {
 
-    private final CompletableFuture<List<Result<EventParticipant>>> future = new CompletableFuture<>();
+    private final CompletableFuture<WorkSet> future = new CompletableFuture<>();
     private final String stageName;
     private final Rules rules;
 
-    private final ParticipantStore participants = new ParticipantStore();
+    private final ActiveWorkSet activeWorkSet = new ActiveWorkSet();
     private final Map<UUID, Qualifier> qualifiers = new HashMap<>();
 
     private final QualifyingTimingTower tower = new QualifyingTimingTower();
@@ -114,7 +111,7 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     }
 
     private boolean nobodyOnTimedLap() {
-        return participants.getActivelyParticipatingPlayers().stream()
+        return activeWorkSet.getActivelyParticipatingPlayers().stream()
                 .allMatch(player -> getTimedLap(player.getUuid()) == null);
     }
 
@@ -125,11 +122,17 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
         startingCountdown.start(10 * 20);
     }
 
+    private void skipCountdown() {
+        if (state != QualifyingState.COUNTDOWN) return;
+        startingCountdown.cancel();
+        startQualifying();
+    }
+
     private void startQualifying() {
         if (state != QualifyingState.COUNTDOWN) return;
         state = QualifyingState.RUNNING;
 
-        for (Player player : participants.getActivelyParticipatingPlayers()) {
+        for (Player player : activeWorkSet.getActivelyParticipatingPlayers()) {
             if (player.getVehicle() instanceof Boat boat && boat.getVehicle() instanceof GridBoatHolder holder) {
                 holder.remove();
             }
@@ -162,13 +165,23 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
         if (state != QualifyingState.CHEQUERED_FLAG) return;
         state = QualifyingState.END;
 
-        List<Result<EventParticipant>> results = new ArrayList<>();
+        List<EventParticipant> results = new ArrayList<>();
 
         for (ForwardOrdering<Qualifier>.Entry entry : tower) {
-            results.add(entry.getItem().toResult());
+            results.add(entry.getItem().recordResult());
         }
 
-        future.complete(results);
+        future.complete(new WorkSet(
+                results,
+                activeWorkSet.spectators(),
+                activeWorkSet.props()
+        ));
+    }
+
+    private void skipChequeredFlag() {
+        if (state != QualifyingState.CHEQUERED_FLAG) return;
+        sessionTimer.cancel();
+        endQualifying();
     }
 
     @Override
@@ -207,7 +220,7 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     }
 
     public @Nullable Qualifier getQualifier(UUID player) {
-        @Nullable EventParticipant participant = participants.getParticipantFromPlayer(player);
+        @Nullable EventParticipant participant = activeWorkSet.getParticipantFromPlayer(player);
 
         return participant == null ? null : qualifiers.get(participant.getUuid());
     }
@@ -226,7 +239,7 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
 
     @Override
     protected boolean shouldTrackPlayer(Player player) {
-        if (!super.shouldTrackPlayer(player) || !participants.isPlayerActivelyParticipating(player)) return false;
+        if (!super.shouldTrackPlayer(player) || !activeWorkSet.isPlayerActivelyParticipating(player)) return false;
 
         @Nullable Qualifier qualifier = getQualifier(player.getUuid());
         if (qualifier == null) return false;
@@ -243,28 +256,35 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     }
 
     @Override
+    public boolean resetToLastCheckpoint(Player player) {
+        if (!allowsManualReset()) return false;
+
+        return super.resetToLastCheckpoint(player);
+    }
+
+    @Override
     public String getStageName() {
         return stageName;
     }
 
     @Override
-    public CompletableFuture<List<Result<EventParticipant>>> begin(List<Result<EventParticipant>> results) {
+    public CompletableFuture<WorkSet> begin(WorkSet workSet) {
         MinecraftServer.getInstanceManager()
                 .registerSharedInstance(this);
 
         initialize();
 
-        for (Result<EventParticipant> result : results) {
-            addQualifier(result.getParticipant());
+        for (EventParticipant participant : workSet.participants()) {
+            addQualifier(participant);
         }
 
-        teleportAllParticipants(results);
+        teleportParticipants(workSet);
 
         return future;
     }
 
     private void addQualifier(EventParticipant participant) {
-        participants.addParticipant(participant);
+        activeWorkSet.addParticipant(participant);
 
         Qualifier qualifier = new Qualifier(participant);
         qualifiers.put(participant.getUuid(), qualifier);
@@ -273,14 +293,14 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
 
     @Override
     public boolean quit(Player player) {
-        EventParticipant participant = participants.getParticipantFromActivePlayer(player);
+        EventParticipant participant = activeWorkSet.getParticipantFromActivePlayer(player);
 
         if (participant == null) return false;
 
         if (player.getVehicle() instanceof Boat boat && boat.getVehicle() instanceof GridBoatHolder holder) holder.remove();
 
         tower.remove(qualifiers.remove(participant.getUuid()).getTowerEntry());
-        participants.removeParticipant(participant);
+        activeWorkSet.removeParticipant(participant);
 
         return true;
     }
@@ -299,8 +319,8 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     }
 
     @Override
-    public ParticipantStore getParticipants() {
-        return participants;
+    public ActiveWorkSet getWorkSet() {
+        return activeWorkSet;
     }
 
     public Rules getRules() {
@@ -321,11 +341,18 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
     }
 
     @Override
-    public List<StateChange<QualifyingState>> getStageChanges() {
+    public QualifyingState getEndState() {
+        return QualifyingState.END;
+    }
+
+    @Override
+    public List<Transition<QualifyingState>> getTransitions() {
         return List.of(
-                new StateChange<>("StartQualifying", QualifyingState.WAITING, QualifyingState.COUNTDOWN, this::startCountdown),
-                new StateChange<>("ShowChequeredFlag", QualifyingState.RUNNING, QualifyingState.CHEQUERED_FLAG, this::showChequeredFlag),
-                new StateChange<>("EndQualifying", QualifyingState.CHEQUERED_FLAG, QualifyingState.END, this::endQualifying)
+                new Transition<>("StartQualifying", QualifyingState.WAITING, QualifyingState.COUNTDOWN, this::startCountdown, null),
+                new Transition<>("SkipCountdown", QualifyingState.COUNTDOWN, QualifyingState.RUNNING, this::skipCountdown, null),
+                new Transition<>("ShowChequeredFlag", QualifyingState.RUNNING, QualifyingState.CHEQUERED_FLAG, this::showChequeredFlag, null),
+                new Transition<>("EndQualifying", QualifyingState.CHEQUERED_FLAG, QualifyingState.END, this::endQualifying, null),
+                new Transition<>("SkipChequeredFlag", QualifyingState.CHEQUERED_FLAG, QualifyingState.END, this::skipChequeredFlag, null)
         );
     }
 
@@ -365,13 +392,11 @@ public class QualifyingStage extends TimeTrialingInstance implements TrackEventS
             return rules.lapLimit() > 0 && lapTimes.size() >= rules.lapLimit();
         }
 
-        Result<EventParticipant> toResult() {
-            Result<EventParticipant> result = new Result<>(participant);
+        EventParticipant recordResult() {
+            participant.recordStat(Key.key(IceStom.NAMESPACE, "completed_laps"), lapTimes.size());
+            if (qualifyingTime != null) participant.recordStat(Key.key(IceStom.NAMESPACE, "qualifying_time"), qualifyingTime);
 
-            result.set(Key.key(IceStom.NAMESPACE, "completed_laps"), lapTimes.size());
-            if (qualifyingTime != null) result.set(Key.key(IceStom.NAMESPACE, "qualifying_time"), qualifyingTime);
-
-            return result;
+            return participant;
         }
 
         @Override

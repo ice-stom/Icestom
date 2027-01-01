@@ -113,7 +113,6 @@ public class IceStomConfig {
 
         public String public_url = "";
         public int session_minutes = 60;
-        public String dev_root = "";
     }
 
     public static class MinestomConfigSection {

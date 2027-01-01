@@ -2,8 +2,8 @@ import io.gitlab.icestom.stomtrack.TrackFile;
 import io.gitlab.icestom.stomtrack.TrackLoader;
 import io.gitlab.icestom.stomtrack.type.Location;
 import io.gitlab.icestom.tracklua.LuaFileSystem;
-import io.gitlab.icestom.tracklua.TrackLuaHandle;
-import io.gitlab.icestom.tracklua.WorldLuaHandle;
+import io.gitlab.icestom.tracklua.LuaTrackHandle;
+import io.gitlab.icestom.tracklua.LuaWorld;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,14 +15,14 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-public class TestTrackLike implements TrackLuaHandle {
+public class TestLikeTrack implements LuaTrackHandle {
 
-    private static final Logger log = LoggerFactory.getLogger(TestTrackLike.class);
+    private static final Logger log = LoggerFactory.getLogger(TestLikeTrack.class);
 
     private final TrackFile trackFile;
     private final LuaFileSystem fs;
 
-    public TestTrackLike(Path base, String track) throws IOException {
+    public TestLikeTrack(Path base, String track) throws IOException {
         try (InputStream is = Files.newInputStream(base.resolve(track + ".track.xml"))) {
             trackFile = TrackLoader.loadTrack(is);
         }
@@ -51,7 +51,7 @@ public class TestTrackLike implements TrackLuaHandle {
     }
 
     @Override
-    public WorldLuaHandle getWorld() {
+    public LuaWorld getWorld() {
         return null;
     }
 

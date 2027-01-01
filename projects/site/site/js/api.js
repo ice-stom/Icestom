@@ -60,14 +60,17 @@ export const api = {
     saveDefinition: (name, document) => request('POST', 'definitions', { name, document }),
     deleteDefinition: (name) => request('DELETE', `definitions/${encodeURIComponent(name)}`),
 
-    runEvent: (definition, participants) => request('POST', 'events', { definition, participants }),
-    cancelEvent: (id) => request('DELETE', `events/${encodeURIComponent(id)}`),
+    createInstance: (definition) => request('POST', 'instances', { definition }),
+    setInputs: (id, inputs) => request('POST', `instances/${encodeURIComponent(id)}/inputs`, { inputs }),
+    startInstance: (id, participants, inputs) =>
+        request('POST', `instances/${encodeURIComponent(id)}/start`, { participants, inputs }),
+    cancelInstance: (id) => request('DELETE', `instances/${encodeURIComponent(id)}`),
     transition: (id, stage, transition) =>
-        request('POST', `events/${encodeURIComponent(id)}/transition`, { stage, transition }),
+        request('POST', `instances/${encodeURIComponent(id)}/transition`, { stage, transition }),
     ghost: (id, stage, participant, ghosted) =>
-        request('POST', `events/${encodeURIComponent(id)}/ghost`, { stage, participant, ghosted }),
+        request('POST', `instances/${encodeURIComponent(id)}/ghost`, { stage, participant, ghosted }),
     editGrid: (id, stage, change) =>
-        request('POST', `events/${encodeURIComponent(id)}/grid`, { stage, ...change }),
+        request('POST', `instances/${encodeURIComponent(id)}/grid`, { stage, ...change }),
 
     editSignups: (definition, action) =>
         request('POST', `signups/${encodeURIComponent(definition)}`, { action }),

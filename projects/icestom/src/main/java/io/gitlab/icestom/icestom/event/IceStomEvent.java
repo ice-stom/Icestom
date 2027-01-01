@@ -1,7 +1,6 @@
 package io.gitlab.icestom.icestom.event;
 
 import io.gitlab.icestom.icestom.IceStom;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
 import io.gitlab.icestom.icestom.event.stage.EventStage;
 import io.gitlab.icestom.icestom.instance.SpawnInstance;
 import net.minestom.server.entity.Player;
@@ -14,12 +13,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-public abstract class IceStomEvent<Participant extends EventParticipant> implements EventStage {
+public abstract class IceStomEvent<Participant extends EventParticipant> {
     private final UUID id = UUID.randomUUID();
 
     private final List<EventStage> stages = new ArrayList<>();
+    private final List<StageView> views = new ArrayList<>();
 
-    protected final CompletableFuture<CompletableFuture<List<Result<EventParticipant>>>> futureResultsFuture = new CompletableFuture<>();
+    protected final CompletableFuture<CompletableFuture<EventStage.WorkSet>> futureWorkSetFuture = new CompletableFuture<>();
 
     public IceStomEvent() {}
 
@@ -27,30 +27,24 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
         stages.add(stage);
     }
 
-    @Override
+    protected void addView(StageView view) { views.add(view); }
+
     public Set<Player> getPlayers() {
         return stages.stream()
                 .flatMap(stage -> stage.getPlayers().stream())
                 .collect(Collectors.toSet());
     }
 
-    @Override
-    public void acceptTransfer(Player player) {}
-
-    @Override
-    public void release(Player player) {}
-
     public UUID getId() {
         return id;
     }
 
     public boolean isRunning() {
-        return futureResultsFuture.isDone();
+        return futureWorkSetFuture.isDone();
     }
 
-    @Override
     public void cleanup() {
-        futureResultsFuture.join().completeExceptionally(new EventCancelledException());
+        futureWorkSetFuture.join().completeExceptionally(new EventCancelledException());
 
         stages.forEach(stage -> {
             SpawnInstance spawnInstance = IceStom.getInstance().getSpawnInstance();
@@ -60,6 +54,16 @@ public abstract class IceStomEvent<Participant extends EventParticipant> impleme
             });
 
             stage.cleanup();
+        });
+
+        views.forEach(stageView -> {
+            SpawnInstance spawnInstance = IceStom.getInstance().getSpawnInstance();
+
+            stageView.getPlayers().forEach(player -> {
+                player.setInstance((Instance) spawnInstance);
+            });
+
+            stageView.cleanup();
         });
     }
 

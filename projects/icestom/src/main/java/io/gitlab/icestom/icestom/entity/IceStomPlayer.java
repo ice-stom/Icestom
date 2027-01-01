@@ -5,7 +5,8 @@ import io.gitlab.icestom.icestom.database.PreferenceDatabase;
 import io.gitlab.icestom.icestom.database.preference.PlayerPreferenceUpdatedEvent;
 import io.gitlab.icestom.icestom.database.preference.PreferenceKey;
 import io.gitlab.icestom.icestom.database.preference.PreferenceRegistry;
-import io.gitlab.icestom.icestom.event.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.EventParticipant;
+import io.gitlab.icestom.icestom.event.EventSpectator;
 import io.gitlab.icestom.icestom.instance.Transferable;
 import io.gitlab.icestom.icestom.ui.theme.Themes;
 import io.gitlab.icestom.icestom.ui.translation.TranslationManager;
@@ -29,7 +30,7 @@ import org.slf4j.LoggerFactory;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-public class IceStomPlayer extends Player implements EventParticipant {
+public class IceStomPlayer extends Player implements EventSpectator {
 
     private static final TranslationManager translationManager = IceStom.getInstance().getTranslationManager();
     private static final PreferenceDatabase preferenceDatabase = IceStom.getInstance().getPreferenceDatabase();
@@ -144,12 +145,12 @@ public class IceStomPlayer extends Player implements EventParticipant {
         return supportsModFeature(feature.toString(), min_version);
     }
 
-    public boolean supportsModFeature(String feature, int min_vesion) {
+    public boolean supportsModFeature(String feature, int min_version) {
         Integer version = modFeatures.get(feature);
 
         if (version == null) return false;
 
-        return version >= min_vesion;
+        return version >= min_version;
     }
 
     @Override
@@ -163,12 +164,7 @@ public class IceStomPlayer extends Player implements EventParticipant {
     }
 
     @Override
-    public Player getCurrentPlayer() {
-        return this;
-    }
-
-    @Override
-    public List<UUID> getPlayers() {
-        return List.of(this.getUuid());
+    public UUID getPlayer() {
+        return getUuid();
     }
 }

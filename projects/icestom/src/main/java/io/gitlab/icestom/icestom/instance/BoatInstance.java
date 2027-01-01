@@ -179,11 +179,27 @@ public abstract class BoatInstance extends SharedInstance implements Transferabl
                         return;
                     };
 
-                    boat.setInstance(this, pos);
-                    boat.addPassenger(player);
-                    boat.addViewer(player);
+                    boat.setInstance(this, pos)
+                            .thenRun(() -> {
+                                if (boat.isRemoved()) {
+                                    future.cancel(true);
+                                    return;
+                                }
 
-                    future.complete(boat);
+                                if (player.isRemoved() || player.getInstance() != this) {
+                                    removeBoat(boat, false);
+                                    future.cancel(true);
+                                    return;
+                                }
+
+                                boat.addPassenger(player);
+                                boat.addViewer(player);
+                                future.complete(boat);
+                            })
+                            .exceptionally(error -> {
+                                future.completeExceptionally(error);
+                                return null;
+                            });
                 })
                 .expireCount(1)
                 .build();

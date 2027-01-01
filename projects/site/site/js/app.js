@@ -10,7 +10,7 @@ const statusSession = byId('status-session');
 const statusLink = byId('status-link');
 
 let bootstrap = null;
-let state = { events: [], players: [] };
+let state = { instances: [], players: [] };
 
 const ctx = {
     getBootstrap: () => bootstrap,

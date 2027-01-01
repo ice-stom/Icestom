@@ -21,6 +21,10 @@ public record Location(double x, double y, double z, float yaw, float pitch) {
         return x + "," + y + "," + z + "," + yaw + "," + pitch;
     }
 
+    public @NotNull Location clone() {
+        return new Location(x, y, z, yaw, pitch());
+    }
+
     static Location parse(String text) {
         String[] parts = text.split(",");
 

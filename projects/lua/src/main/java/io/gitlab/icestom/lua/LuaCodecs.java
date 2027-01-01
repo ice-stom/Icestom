@@ -7,11 +7,16 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static io.gitlab.icestom.lua.UserdataWrapper.erasedClass;
+
 public final class LuaCodecs {
     private static final Map<Class<?>, LuaCodec<?>> CODECS = new ConcurrentHashMap<>();
 
+    public static final LuaCodec<Map<String, Object>> TABLE_CODEC;
+
+
     static {
-        register(String.class, new LuaCodec<String>() {
+        register(String.class, new LuaCodec<>() {
             public String read(LuaState state, int index) { return state.checkString(index); }
             public void push(LuaState state, String value) { state.pushString(value); }
         });
@@ -56,7 +61,48 @@ public final class LuaCodecs {
             public void push(LuaState state, UUID value) { state.pushString(value.toString()); }
         });
 
-        register(Map.class, new LuaCodec<>() {
+        register(LuaAny.class, new LuaCodec<>() {
+            @Override
+            public LuaAny read(LuaState state, int index) {
+                int absIndex = state.absIndex(index);
+                return switch (state.type(absIndex)) {
+                    case NIL -> LuaAny.NULL;
+                    case BOOLEAN -> LuaAny.of(state.toBoolean(absIndex));
+                    case INTEGER -> LuaAny.of(state.toInteger(absIndex));
+                    case NUMBER -> LuaAny.of(state.toNumber(absIndex));
+                    case STRING -> LuaAny.of(state.toString(absIndex));
+                    default -> throw new IllegalStateException("Unsupported Lua type for LuaAny: " + state.type(absIndex));
+                };
+            }
+
+            @Override
+            public void push(LuaState state, LuaAny any) {
+                Object val = any == null ? null : any.value();
+                switch (val) {
+                    case null -> state.pushNil();
+                    case Boolean b -> state.pushBoolean(b);
+                    case Byte b -> state.pushInteger(b);
+                    case Short s -> state.pushInteger(s);
+                    case Integer i -> state.pushInteger(i);
+                    case Long l -> state.pushInteger64(l);
+                    case Float f -> state.pushNumber(f);
+                    case Double d -> state.pushNumber(d);
+                    case Character c -> state.pushString(String.valueOf(c));
+                    case String s -> state.pushString(s);
+                    case UUID u -> state.pushString(u.toString());
+                    case Map<?, ?> map -> {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> stringMap = (Map<String, Object>) map;
+                        TABLE_CODEC.push(state, stringMap);
+                    }
+                    default -> throw new IllegalStateException(
+                            "Unsupported Java value type for LuaAny: " + val.getClass().getName()
+                    );
+                }
+            }
+        });
+
+        TABLE_CODEC = register(erasedClass(Map.class), new LuaCodec<>() {
             @Override
             public Map<String, Object> read(LuaState state, int index) {
                 int absIndex = state.absIndex(index);
@@ -81,10 +127,9 @@ public final class LuaCodecs {
             }
 
             @Override
-            public void push(LuaState state, Map map) {
+            public void push(LuaState state, Map<String, Object> map) {
                 state.newTable();
-                for (Object entryObj : map.entrySet()) {
-                    Map.Entry<?, ?> entry = (Map.Entry<?, ?>) entryObj;
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
                     state.pushString(String.valueOf(entry.getKey()));
 
                     Object val = entry.getValue();
@@ -94,7 +139,8 @@ public final class LuaCodecs {
                     else if (val instanceof Double d) state.pushNumber(d);
                     else if (val instanceof Float f) state.pushNumber(f);
                     else if (val instanceof String s) state.pushString(s);
-                    else throw new IllegalStateException("Unsupported Java Map value type: " + (val == null ? "null" : val.getClass()));
+                    else
+                        throw new IllegalStateException("Unsupported Java Map value type: " + (val == null ? "null" : val.getClass()));
 
                     state.setTable(-3);
                 }
@@ -104,8 +150,10 @@ public final class LuaCodecs {
 
     private LuaCodecs() {}
 
-    public static <J> void register(Class<J> type, LuaCodec<J> codec) {
+    public static <J> LuaCodec<J> register(Class<J> type, LuaCodec<J> codec) {
         CODECS.put(type, codec);
+
+        return codec;
     }
 
     @SuppressWarnings("unchecked")

@@ -13,6 +13,11 @@ public class TickCountdown {
         running = true;
     }
 
+    public void cancel() {
+        ticks = 0;
+        running = false;
+    }
+
     public boolean tick() {
         if (ticks <= 0) {
             return false;

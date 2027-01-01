@@ -52,6 +52,10 @@ dependencies {
     implementation(libs.bundles.luau.natives)
 
     implementation(libs.bundles.jline)
+
+    testImplementation(platform("org.junit:junit-bom:6.0.0"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 val siteProject = project(":site")
@@ -67,6 +71,10 @@ val bundlePanelSite = tasks.register<Sync>("bundlePanelSite") {
 sourceSets["main"].resources.srcDir(layout.buildDirectory.dir("generated/panel-site"))
 
 tasks {
+    test {
+        useJUnitPlatform()
+    }
+
     jar {
         manifest {
             attributes["Main-Class"] = "io.gitlab.icestom.icestom.IceStom"

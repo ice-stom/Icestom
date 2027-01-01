@@ -1,11 +1,11 @@
 package io.gitlab.icestom.icestom.instance.proxy;
 
-import io.gitlab.icestom.tracklua.WorldLuaHandle;
+import io.gitlab.icestom.tracklua.LuaWorld;
 import net.minestom.server.instance.Instance;
 
 import java.lang.ref.WeakReference;
 
-public class LuaInstanceContainer implements WorldLuaHandle {
+public class LuaInstanceContainer implements LuaWorld {
 
     public final WeakReference<Instance> instance;
 

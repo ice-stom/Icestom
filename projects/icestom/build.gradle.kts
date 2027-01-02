@@ -44,8 +44,6 @@ dependencies {
     implementation("com.electronwill.night-config:toml:3.8.4")
     implementation("com.moandjiezana.toml:toml4j:0.7.2")
 
-    implementation(project(":lua"))
-
     implementation(libs.openboatutils.protocol)
 
     implementation(libs.luau)
